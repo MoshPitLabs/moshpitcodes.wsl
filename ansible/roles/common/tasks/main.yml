@@ -44,20 +44,58 @@
   when: bash_aliases is defined
   tags: shell
 
-- name: Add environment variables to .bashrc
+# environment_variables may carry secrets, so they never go into ~/.bashrc (mode 0644, often copied
+# around). They are written to ~/.bashrc_env (mode 0600), which ~/.bashrc sources when it exists.
+# The file is edited with a marked block, so anything you add to it by hand outside the block (an API
+# key, say) survives re-runs. no_log keeps the values out of the Ansible output and logs. Prefer Doppler
+# for real secrets, and never put them in this repository.
+- name: Write environment variables to ~/.bashrc_env
   ansible.builtin.blockinfile:
-    path: "/home/{{ target_user }}/.bashrc"
+    path: "/home/{{ target_user }}/.bashrc_env"
     marker: "# {mark} ANSIBLE MANAGED ENVIRONMENT VARIABLES"
     block: |
-      # Environment variables
       {% for var_name, var_value in environment_variables.items() %}
-      export {{ var_name }}="{{ var_value }}"
+      export {{ var_name }}={{ var_value | string | quote }}
       {% endfor %}
     create: true
     owner: "{{ target_user }}"
     group: "{{ target_user }}"
+    mode: '0600'
+  no_log: true
+  when: environment_variables | default({}) | length > 0
+  tags: shell
+
+- name: Source ~/.bashrc_env from .bashrc
+  ansible.builtin.blockinfile:
+    path: "/home/{{ target_user }}/.bashrc"
+    marker: "# {mark} ANSIBLE MANAGED ENVIRONMENT FILE"
+    block: |
+      # Environment variables (written by Ansible to ~/.bashrc_env, mode 0600)
+      if [ -f "$HOME/.bashrc_env" ]; then
+        . "$HOME/.bashrc_env"
+      fi
+    create: true
+    owner: "{{ target_user }}"
+    group: "{{ target_user }}"
     mode: '0644'
-  when: environment_variables is defined
+  when: environment_variables | default({}) | length > 0
+  tags: shell
+
+# Earlier versions wrote the variables straight into ~/.bashrc under this marker. Remove that block so
+# the values do not stay behind in a world-readable file. blockinfile with state: absent fails when the
+# file does not exist ("Path ... does not exist !"), so look for ~/.bashrc first.
+- name: Check whether .bashrc exists
+  ansible.builtin.stat:
+    path: "/home/{{ target_user }}/.bashrc"
+  register: bashrc_stat
+  tags: shell
+
+- name: Remove the old environment variables block from .bashrc
+  ansible.builtin.blockinfile:
+    path: "/home/{{ target_user }}/.bashrc"
+    marker: "# {mark} ANSIBLE MANAGED ENVIRONMENT VARIABLES"
+    state: absent
+  when: bashrc_stat.stat.exists
   tags: shell
 
 - name: Configure vm.swappiness

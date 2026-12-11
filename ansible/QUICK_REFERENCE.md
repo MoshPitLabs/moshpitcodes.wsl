@@ -42,6 +42,7 @@ ssh_keys_source: "/mnt/f/path/to/.ssh"
 # GPG Keys
 copy_gpg_keys: true
 gpg_keys_source: "/mnt/f/path/to/.gnupg"
+gpg_keys_refresh: true   # re-sync on every run; false copies only while ~/.gnupg has no keyring
 gpg_enable_ssh_support: false
 
 # Development Tools
@@ -55,8 +56,11 @@ install_doppler: true
 install_nix: true
 install_gh_cli: true
 install_docker: true
-nodejs_version: "26.15.0"
-golang_version: "1.27.5"
+nodejs_version: "26.15.0"         # pinned as nodejs=26.15.0-<nodejs_package_suffix>, then held
+nodejs_package_suffix: "1nodesource1"
+golang_version: "1.27.5"          # tarball checked against Google's published SHA-256
+golang_sha256: ""                 # optional explicit hash instead
+nix_version: "2.36.0"             # installer fetched from releases.nixos.org and checked against install.sha256
 docker_compose_version: "2.40.3"  # not used by the docker role: Compose comes from docker-compose-plugin
 
 # AI Tools (install_opencode is false in the template)
@@ -170,7 +174,8 @@ t3 update         # then t3 service restart if prompted
 ## Verification
 
 ```bash
-# Run verification script (needs ansible.cfg and vars/user_environment.yml; it does not check ai-tools)
+# Run verification script (needs ansible.cfg and vars/user_environment.yml; it checks that the ai-tools role
+# exists, looks for the AI CLIs, nix and gh as warnings, and checks the t3code user service when systemd runs)
 cd ~/development/moshpitcodes.wsl/ansible
 ./verify-setup.sh
 

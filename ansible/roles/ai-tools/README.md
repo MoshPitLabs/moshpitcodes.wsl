@@ -184,8 +184,10 @@ Ansible stops at installing and checking. These steps are yours.
 7. Review connected devices regularly. Revoke unknown ones (`t3 auth connect-device revoke <code>`, or
    Settings). If a device or the account is lost, run `t3 connect logout`.
 8. Treat pairing URLs and codes as passwords. Keep them out of chats, issues, screenshots and logs.
-9. Keep API keys out of `~/.bashrc` and `environment_variables`. If you put secrets in
-   `~/.t3/service.env`, leave it at `0600` (Ansible enforces this), then run `t3 service restart`.
+9. Keep API keys and other secrets out of the repository. Prefer Doppler. `environment_variables` lands in
+   `~/.bashrc_env` (mode `0600`, not in `~/.bashrc`), and the vars file `vars/user_environment.yml` is local
+   and uncommitted: never commit secrets or that file. If you put secrets in `~/.t3/service.env`, leave it at
+   `0600` (Ansible enforces this), then run `t3 service restart`.
 10. Hardening: put passphrases on SSH keys, prefer restricted permission modes for remote threads, enable
     Claude Code's sandbox on WSL 2, and consider `docker_add_user_to_group: false`.
 11. Updates: run `claude doctor` to see Claude Code auto-update status. Run `t3 update` for T3 (then

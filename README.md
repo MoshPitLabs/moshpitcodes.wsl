@@ -137,7 +137,12 @@ $PSVersionTable.PSVersion
 `02-Configure-WSL2.ps1` uses `ErrorMessage` in its `[ValidatePattern]` attributes, which needs PowerShell 6 or
 later, so Windows PowerShell 5.1 cannot run it. When `01-Install-WSL2.ps1` has to reboot, it registers the
 Phase 2 continuation in the RunOnce registry key with `powershell.exe`, so after the reboot Phase 2 runs in
-Windows PowerShell 5.1. If no reboot is needed, Phase 2 runs in the same session.
+Windows PowerShell 5.1. The entry is written only after the 30 second countdown has finished, so cancelling
+with Ctrl+C leaves nothing behind. With `-SkipReboot` the entry is written before the script exits, and Phase 2
+starts after your own reboot. The RunOnce entry fires at the next administrator sign-in after the reboot. If no
+reboot is needed, Phase 2 runs in the same session. Only `wsl --install` is fatal: if it fails the script stops with
+a non-zero exit code. A failed `wsl --set-default-version 2` or `wsl --list --verbose` only prints a warning. Phase 2
+checks `wsl --list --quiet` first and skips the install when the distribution is already registered, so a re-run is safe.
 
 <br/>
 
@@ -154,9 +159,9 @@ cd moshpitcodes.wsl
 # Step 1: Install WSL2 and Ubuntu
 .\powershell\01-Install-WSL2.ps1
 
-# If Windows features were enabled, the system reboots after a 30 second countdown and Phase 2
-# (installing the distribution) continues automatically after the reboot. Without a reboot, Phase 2 runs
-# straight away. After Phase 2:
+# If Windows features were enabled, the system reboots after a 30 second countdown (Ctrl+C cancels it) and
+# Phase 2 (installing the distribution) continues automatically after the reboot. Without a reboot, Phase 2
+# runs straight away. After Phase 2:
 # - Launch "Ubuntu" from Start Menu
 # - Create your username and password when prompted
 
@@ -299,10 +304,54 @@ See [ansible/roles/ai-tools/README.md](ansible/roles/ai-tools/README.md) for eve
 
 ```yaml
 # Development Tools Versions
-nodejs_version: "26.15.0"  # only the major version (26) selects the NodeSource repository
+nodejs_version: "26.15.0"         # pinned: apt installs nodejs=26.15.0-1nodesource1; the major version (26) picks the repository
+nodejs_package_suffix: "1nodesource1"  # Debian revision of that NodeSource package
 golang_version: "1.27.5"
+golang_sha256: ""                 # optional: pin the Go tarball hash instead of Google's published .sha256 file
+nix_version: "2.36.0"             # Nix release whose installer is downloaded and checked
 docker_compose_version: "2.40.3"  # not used by the docker role: Compose comes from docker-compose-plugin
 ```
+
+- **Node.js** is installed as the exact NodeSource build `nodejs=<nodejs_version>-<nodejs_package_suffix>` and put
+  on apt hold, so a system upgrade does not move it. To update, change both values to a build listed in the
+  [NodeSource Packages index](https://deb.nodesource.com/node_26.x/dists/nodistro/main/binary-amd64/Packages)
+  and re-run the playbook. The NodeSource setup script (downloaded to a private temporary directory) runs only
+  when `/etc/apt/sources.list.d/nodesource.sources` is missing or does not point at `node_<major>.x`, so a major
+  version bump switches repositories.
+- **Go** is checked against Google's published SHA-256 (the `.sha256` file next to the tarball on
+  `dl.google.com`). Any failure of the Go install (download, checksum, extraction) fails the run. A checksum
+  mismatch can mean a corrupted or tampered download, not only a network problem. Set `golang_sha256` to pin an
+  explicit hash instead.
+- **Nix** installs from `https://releases.nixos.org/nix/nix-<nix_version>/install`, verified against the
+  `install.sha256` published next to it. The installer is saved to a private temporary directory that is removed
+  afterwards. A failed Nix install (including a checksum mismatch, which can mean a corrupted or tampered
+  download) only prints a message and the run continues without Nix.
+
+</details>
+
+<details>
+<summary>
+<b>Environment Variables & Secrets</b>
+</summary>
+
+```yaml
+environment_variables:
+  EDITOR: nvim   # /usr/bin/nvim comes from the neovim package (package name: neovim)
+
+git_config:
+  core:
+    editor: nvim
+```
+
+`environment_variables` are written as `export` lines to `~/.bashrc_env` (owner `target_user`, mode `0600`). The
+task runs with `no_log`, so the values never show up in the Ansible output. `~/.bashrc` only gets a small block
+that sources `~/.bashrc_env` when the file exists. Values are shell-quoted, so `$VAR` and backticks in a value are
+not expanded. A block that an earlier version wrote into `~/.bashrc` is removed on the next run.
+
+**Secrets (API keys, tokens):** never put them in the repository, and do not leave them in a committed vars file.
+Prefer [Doppler](https://www.doppler.com/) (`install_doppler: true`) and fetch them at run time. If a secret must
+live on disk, keep it in `~/.bashrc_env` (mode `0600`), either in `environment_variables` of your own uncommitted
+`vars/user_environment.yml` or added by hand outside the `ANSIBLE MANAGED` block, which re-runs leave alone.
 
 </details>
 
@@ -323,6 +372,7 @@ ssh_keys_source: "/mnt/f/path/to/.ssh"
 # GPG Keys
 copy_gpg_keys: true
 gpg_keys_source: "/mnt/f/path/to/.gnupg"
+gpg_keys_refresh: true   # re-sync on every run; false copies only while ~/.gnupg has no keyring
 gpg_enable_ssh_support: false
 ```
 
@@ -476,8 +526,9 @@ systemd and prints **"T3 service deferred"**.
 7. Review connected devices regularly and revoke unknown ones (`t3 auth connect-device revoke <code>`, or
    Settings). If a device or the account is lost, run `t3 connect logout`.
 8. Treat pairing URLs and codes as passwords. Keep them out of chats, issues, screenshots and logs.
-9. Keep API keys out of `~/.bashrc` and `environment_variables`. Secrets in `~/.t3/service.env` stay at
-   `0600` (Ansible enforces this); run `t3 service restart` after editing it.
+9. Keep API keys out of `~/.bashrc` and out of any file you commit. `environment_variables` are written to
+   `~/.bashrc_env` (mode `0600`), not `~/.bashrc`; see Environment Variables and Secrets above. Secrets in
+   `~/.t3/service.env` stay at `0600` (Ansible enforces this); run `t3 service restart` after editing it.
 10. Harden: put passphrases on SSH keys, prefer restricted permission modes for remote threads, enable
     Claude Code's sandbox, and consider leaving the `docker` group (`docker_add_user_to_group: false`).
 11. Updates: `claude doctor` shows Claude Code auto-update status; run `t3 update` for T3 (then
@@ -499,8 +550,8 @@ systemd and prints **"T3 service deferred"**.
 
 # Advanced options
 .\powershell\01-Install-WSL2.ps1 -Distribution Ubuntu-22.04
-.\powershell\01-Install-WSL2.ps1 -SkipReboot
-.\powershell\01-Install-WSL2.ps1 -Phase2  # Continue after a manual reboot (use with -SkipReboot)
+.\powershell\01-Install-WSL2.ps1 -SkipReboot  # reboot yourself; Phase 2 then starts by itself (RunOnce)
+.\powershell\01-Install-WSL2.ps1 -Phase2      # run Phase 2 by hand if it did not start after the reboot
 ```
 
 ### 02-Configure-WSL2.ps1
@@ -534,12 +585,14 @@ cd ~/development/moshpitcodes.wsl/ansible
 # What it checks:
 # - WSL environment, Ansible, python3, pip3, and (optional) ansible-lint and yamllint
 # - ansible.cfg, inventory/hosts, playbooks/main.yml and vars/user_environment.yml exist
-# - The roles common, ssh-keys, gpg-keys, development and docker exist with a tasks/main.yml
+# - The roles common, ssh-keys, gpg-keys, development, docker and ai-tools exist with a tasks/main.yml
 # - The main playbook passes --syntax-check, and localhost answers `ansible local -m ping --become=false`
 # - Memory and CPU count
-# - Command availability: git, curl, wget, vim, docker, node, npm, go, rustc, ruby, doppler, gpg
-#   (a missing command is a warning)
-# It does not check the ai-tools role, running services, or SSH and GPG keys.
+# - Command availability: git, curl, wget, vim, docker, node, npm, go, rustc, ruby, doppler, gpg, nix, gh,
+#   claude, codex, agy, t3, opencode (a missing command is a warning; every tool is looked for on PATH, then in
+#   /nix/var/nix/profiles/default/bin, ~/.local/bin and ~/.opencode/bin)
+# - With systemd running: `systemctl --user is-active t3code` (a warning if it is not active)
+# It runs to the end and prints a summary even when checks fail. It does not check sign-ins, SSH and GPG keys.
 ```
 
 `verify-setup.sh` requires `ansible.cfg` and `vars/user_environment.yml`, so copy them from their `.template`

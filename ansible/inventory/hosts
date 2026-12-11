@@ -9,7 +9,7 @@ localhost ansible_connection=local ansible_python_interpreter=/usr/bin/python3
 
 [local:vars]
 # Variables for all hosts in the local group
-ansible_user=moshpit
+# No ansible_user here: the connection is local, and the playbooks use target_user (vars/user_environment.yml)
 ansible_become=true
 ansible_become_method=sudo
 
@@ -24,6 +24,3 @@ local
 [all:vars]
 # Global variables for all hosts
 ansible_python_interpreter=/usr/bin/python3
-
-# Prevent gathering facts about Windows host (not needed for localhost)
-gather_subset=!hardware

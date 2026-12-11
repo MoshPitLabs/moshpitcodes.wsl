@@ -17,6 +17,8 @@ pip_packages: []
 
 install_nodejs: false
 nodejs_version: "26.15.0"
+# Debian revision of the NodeSource package: apt installs nodejs=<nodejs_version>-<nodejs_package_suffix>
+nodejs_package_suffix: "1nodesource1"
 npm_global_packages: []
 
 install_python: true
@@ -24,10 +26,14 @@ python_version: ""
 
 install_golang: false
 golang_version: "1.27.5"
+# Optional SHA-256 of the Go tarball. Empty: use Google's published .sha256 file for golang_version.
+golang_sha256: ""
 
 install_rust: false
 install_ruby: false
 install_nix: false
+# Nix release whose installer is downloaded and checked against its published install.sha256
+nix_version: "2.36.0"
 install_gh_cli: false
 gh_cli_version: "latest"
 install_doppler: false

@@ -9,17 +9,14 @@
 # Inventory file location
 inventory = ./inventory/hosts
 
-# Disable host key checking for localhost
-host_key_checking = False
+# Verify SSH host keys. The playbooks use a local connection, so this only matters if you add remote hosts.
+host_key_checking = True
 
 # Number of parallel processes
 forks = 5
 
 # Timeout for connection plugins
 timeout = 10
-
-# Default remote user (not used for localhost but good to set)
-remote_user = remoteuser
 
 # Output formatting
 stdout_callback = ansible.builtin.default
@@ -57,8 +54,8 @@ enable_plugins = host_list, script, auto, yaml, ini, toml
 # Python interpreter discovery
 interpreter_python = auto_silent
 
-# Deprecation warnings (disabled to reduce noise)
-deprecation_warnings = False
+# Show deprecation warnings so options that a future Ansible release removes are noticed early
+deprecation_warnings = True
 command_warnings = True
 
 # Localhost optimizations
@@ -84,7 +81,8 @@ become_ask_pass = True
 
 [ssh_connection]
 # SSH connection settings (not used for localhost but good defaults)
-ssh_args = -o ControlMaster=auto -o ControlPersist=60s -o ForwardAgent=yes
+# No ForwardAgent: it would expose your ssh-agent to every remote host you connect to
+ssh_args = -o ControlMaster=auto -o ControlPersist=60s
 control_path = ~/.ansible/cp/ansible-ssh-%%h-%%p-%%r
 pipelining = True
 

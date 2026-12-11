@@ -4,7 +4,7 @@ This Ansible setup automatically copies GPG keys from your backup location to WS
 
 ## Features
 
-- **Automatic Copy**: Copies all GPG keys from backup location
+- **Automatic Copy**: Copies all GPG keys from backup location, and re-syncs them on every run
 - **Proper Permissions**: Sets correct file and directory permissions (0700/0600)
 - **Selective Exclusion**: Excludes temporary and lock files
 - **GPG Agent Support**: Optional SSH support via GPG agent
@@ -16,12 +16,35 @@ This Ansible setup automatically copies GPG keys from your backup location to WS
 The role:
 
 1. Checks if the source directory exists
-2. Copies all GPG keyring files and configuration with `rsync`, but only when
-   `~/.gnupg/pubring.kbx` does not exist yet (an existing keyring is never overwritten on re-runs)
+2. Copies the GPG keyring files with `rsync` (the config files are not copied, see below). The first run
+   copies everything. On later runs the keys are re-synced while `gpg_keys_refresh` is `true` (the default),
+   so keys you add or change in the source reach WSL. With `gpg_keys_refresh: false` the copy happens only
+   while there is no keyring yet: neither `~/.gnupg/pubring.kbx` nor, in a keyboxd home,
+   `~/.gnupg/public-keys.d/pubring.db`.
 3. Sets proper ownership and permissions
-4. Excludes temporary files (`*.lock`, `*.tmp`, `S.gpg-agent*`, `random_seed`)
+4. Excludes the files matched by `gpg_exclude_patterns` (default: `*.lock`, `*.tmp`, `.#lk*`, `S.*`,
+   `random_seed`, `gpg.conf`, `gpg-agent.conf`, `common.conf`, `scdaemon.conf`, `dirmngr.conf`, `sshcontrol`).
+   Symbolic links in the source are skipped (`rsync --no-links`)
 5. Restarts the GPG agent once per playbook run (`gpgconf --kill gpg-agent`, then `gpg-agent --daemon`); the
    playbook does not start the agent from `~/.bashrc`
+
+The sync is additive and safe to repeat:
+
+- It never deletes anything in WSL (no `--delete`): a private key that exists only in WSL stays.
+- It uses `rsync --update`, so a file that is newer in WSL than in the source is not overwritten. The reverse
+  also holds: a newer file in the source replaces the WSL copy. The public keys and trust database
+  (`pubring.kbx` or `public-keys.d/pubring.db`, and `trustdb.gpg`) are single files, so a newer source copy
+  replaces the WSL one as a whole. Public keys or trust changes made only in WSL are lost when the source
+  copy is newer, so import them into the source as well.
+- Config files (`gpg.conf`, `gpg-agent.conf`, `common.conf`, `scdaemon.conf`, `dirmngr.conf`, `sshcontrol`) are
+  never synced. They change how the agent and `gpg` behave, so they stay under your control in WSL.
+- Files in WSL with the wrong permissions are corrected (`--chmod=D700,F600`).
+- Symbolic links in the source are not copied, and the permission tasks do not follow links.
+- The task reports `changed` only when rsync itemized a change (`--itemize-changes`), so a second run with
+  nothing new is `ok`.
+
+If you want WSL to match the source exactly (including a key you deleted there), remove the file in
+`~/.gnupg/` by hand; the playbook will not do it for you.
 
 The role only runs when `copy_gpg_keys: true`.
 
@@ -46,9 +69,22 @@ copy_gpg_keys: true
 # Source directory for GPG keys (WSL mount path)
 gpg_keys_source: "/mnt/f/path/to/.gnupg"
 
+# Re-sync the keys on every run (true), or copy only while ~/.gnupg has no keyring yet (false)
+gpg_keys_refresh: true
+
 # Enable GPG agent SSH support (use GPG keys for SSH authentication)
 gpg_enable_ssh_support: false
 ```
+
+To change what is left out of the copy, override `gpg_exclude_patterns` (each entry becomes an rsync
+`--exclude`; the default list is in `roles/gpg-keys/defaults/main.yml`). Keep the default entries when you add
+your own: the lock, temporary and agent-socket files must not be copied.
+
+**New behaviour for existing users:** earlier versions copied the keys once, on the first run only. With the
+default `gpg_keys_refresh: true` the source is now re-synced on every run, so a newer public keyring or trust
+database in the source overwrites the WSL copy. Set `gpg_keys_refresh: false` if the Windows source is not under
+your sole control (a cloud-synced folder, removable media or a network share): anyone who can write there could
+otherwise alter your public keys and trust settings in WSL on the next run.
 
 ## Manual Commands
 
@@ -235,6 +271,8 @@ git config --global gpg.program gpg
 
 - GPG directory permissions: 0700 (owner only)
 - Private key permissions: 0600 (owner read/write only); the copy uses `rsync --chmod=D700,F600`
+- Keep the GPG backup (`gpg_keys_source`) out of the git repository: `.gitignore` covers `*.asc`, `*.gpg`,
+  `*.p12`, `*.pfx`, `*.kdbx` and `id_*` key names as a safety net, not as a place to keep them
 - Each copy is logged to `/var/log/ansible-security-audit.log` (mode 0600, root only)
 - Never share private keys
 - Keep backups of revocation certificates

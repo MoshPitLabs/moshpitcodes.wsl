@@ -135,7 +135,7 @@ main() {
         while IFS= read -r file; do
             if [[ -f "$file" ]]; then
                 rm -f "$file"
-                ((deleted_count++))
+                deleted_count=$((deleted_count + 1))
             fi
         done < <(find "$CACHE_DIR" -type f -mtime +"$MAX_AGE_DAYS")
 

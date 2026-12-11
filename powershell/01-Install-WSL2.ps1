@@ -8,18 +8,23 @@
     This script automates the installation of WSL2 on Windows. It handles:
     - Enabling required Windows features (WSL and Virtual Machine Platform)
     - Automatic reboot handling with continuation via RunOnce registry (only when a reboot is required;
-      otherwise Phase 2 runs straight away)
-    - Installing the distribution (without launching it; start it from the Start Menu to create your user)
+      otherwise Phase 2 runs straight away). The RunOnce entry is written only once the restart countdown
+      has finished (or, with -SkipReboot, before the script exits so Phase 2 runs after your manual reboot),
+      so cancelling the countdown leaves nothing behind.
+    - Installing the distribution (without launching it; start it from the Start Menu to create your user);
+      skipped when the distribution is already registered
     - Setting WSL2 as default version
     - Verification of successful installation
 
 .PARAMETER SkipReboot
-    Skip automatic reboot even if required. Use for manual reboot control.
+    Skip automatic reboot even if required. Use for manual reboot control. Phase 2 is still queued with
+    RunOnce, so it starts at the next administrator sign-in after the reboot.
 
 .PARAMETER Phase2
     Run only the second phase (install the distribution). The script sets this itself for the
     post-reboot continuation (RunOnce, started with powershell.exe, i.e. Windows PowerShell 5.1).
-    Pass it manually to continue after a reboot you did yourself, for example after -SkipReboot.
+    Pass it manually to continue after a reboot you did yourself, for example after -SkipReboot when the
+    RunOnce continuation did not start. It removes any leftover RunOnce entry first.
 
 .PARAMETER Distribution
     WSL distribution to install. Default is "Ubuntu".
@@ -47,6 +52,10 @@ param(
     [switch]$Phase2,
     [string]$Distribution = "Ubuntu"
 )
+
+# RunOnce registry key that starts Phase 2 after a reboot
+$script:RunOnceKey = "HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce"
+$script:RunOnceName = "WSLSetup"
 
 # Color output helpers
 function Write-StatusMessage {
@@ -119,6 +128,25 @@ function Install-WSLFeatures {
     return $needsReboot
 }
 
+function Assert-WSLCommandSucceeded {
+    <#
+    .SYNOPSIS
+        Exits the script with the native exit code when the last wsl.exe call failed.
+    .DESCRIPTION
+        Call it immediately after the wsl.exe call: it reads $LASTEXITCODE. A failed native command does
+        not throw, so without this check the script would print a success message after a failure.
+    #>
+    param([string]$Command)
+
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        Write-StatusMessage "'$Command' failed with exit code $exitCode" "Error"
+        # $LASTEXITCODE can be $null (no native command ran); exit 0 would then report success
+        if (-not $exitCode) { $exitCode = 1 }
+        exit $exitCode
+    }
+}
+
 function Install-WSLDistribution {
     <#
     .SYNOPSIS
@@ -126,29 +154,40 @@ function Install-WSLDistribution {
     #>
     param([string]$Distro)
 
+    # Not fatal: on current WSL builds the default version is already 2, and a failure here does not stop
+    # the install below, which creates a WSL2 distribution anyway
     Write-StatusMessage "Setting WSL default version to 2..." "Info"
-    try {
-        wsl --set-default-version 2
+    wsl --set-default-version 2
+    if ($LASTEXITCODE -eq 0) {
         Write-StatusMessage "WSL2 set as default version" "Success"
     }
-    catch {
-        Write-StatusMessage "Note: WSL2 will be set as default after first distribution installation" "Warning"
+    else {
+        Write-StatusMessage "'wsl --set-default-version 2' failed with exit code $LASTEXITCODE; continuing" "Warning"
     }
 
-    Write-StatusMessage "Installing $Distro distribution..." "Info"
-    Write-StatusMessage "This may take several minutes..." "Info"
+    # Skip the install when the distribution is already registered (a re-run, or the earlier attempt got
+    # that far). wsl.exe prints UTF-16, so strip the NUL characters before comparing. The exit code of
+    # 'wsl --list' is not checked: it is non-zero when no distribution is registered yet.
+    $registered = @(wsl --list --quiet | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ })
 
-    try {
+    if ($registered -contains $Distro) {
+        Write-StatusMessage "$Distro is already installed" "Success"
+    }
+    else {
+        Write-StatusMessage "Installing $Distro distribution..." "Info"
+        Write-StatusMessage "This may take several minutes..." "Info"
+
         wsl --install -d $Distro --no-launch
+        Assert-WSLCommandSucceeded "wsl --install -d $Distro --no-launch"
         Write-StatusMessage "$Distro installed successfully" "Success"
     }
-    catch {
-        Write-StatusMessage "Failed to install $Distro : $_" "Error"
-        throw
-    }
 
+    # Informational only: the install itself already succeeded
     Write-StatusMessage "`nVerifying installation..." "Info"
     wsl --list --verbose
+    if ($LASTEXITCODE -ne 0) {
+        Write-StatusMessage "'wsl --list --verbose' failed with exit code $LASTEXITCODE; could not list the distributions" "Warning"
+    }
 }
 
 function Set-PostRebootContinuation {
@@ -158,17 +197,24 @@ function Set-PostRebootContinuation {
     #>
     param([string]$ScriptPath, [string]$Distribution)
 
-    $runOnceKey = "HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce"
     $commandLine = "powershell.exe -ExecutionPolicy Bypass -WindowStyle Normal -File `"$ScriptPath`" -Phase2 -Distribution $Distribution"
 
     try {
-        Set-ItemProperty -Path $runOnceKey -Name "WSLSetup" -Value $commandLine
+        Set-ItemProperty -Path $script:RunOnceKey -Name $script:RunOnceName -Value $commandLine
         Write-StatusMessage "Post-reboot continuation configured" "Success"
     }
     catch {
         Write-StatusMessage "Failed to set RunOnce key: $_" "Error"
         Write-StatusMessage "You will need to run this script manually after reboot with -Phase2 flag" "Warning"
     }
+}
+
+function Clear-PostRebootContinuation {
+    <#
+    .SYNOPSIS
+        Removes a leftover WSLSetup RunOnce value, if present.
+    #>
+    Remove-ItemProperty -Path $script:RunOnceKey -Name $script:RunOnceName -ErrorAction SilentlyContinue
 }
 
 function Show-CompletionMessage {
@@ -239,10 +285,6 @@ try {
             Write-Host ""
 
             Write-StatusMessage "`nThe script will automatically continue after restart." "Info"
-            Write-StatusMessage "Setting up post-reboot continuation..." "Info"
-
-            $scriptPath = $MyInvocation.MyCommand.Path
-            Set-PostRebootContinuation -ScriptPath $scriptPath -Distribution $Distribution
 
             Write-Host "`nRebooting in 30 seconds..." -ForegroundColor Yellow
             Write-Host "Press Ctrl+C to cancel..." -ForegroundColor Yellow
@@ -253,16 +295,38 @@ try {
             }
             Write-Host ""
 
-            Restart-Computer -Force
+            # Register the continuation only now: cancelling the countdown must not leave a RunOnce entry behind
+            Write-StatusMessage "Setting up post-reboot continuation..." "Info"
+            $scriptPath = $MyInvocation.MyCommand.Path
+            Set-PostRebootContinuation -ScriptPath $scriptPath -Distribution $Distribution
+
+            try {
+                Restart-Computer -Force -ErrorAction Stop
+            }
+            catch {
+                # The restart did not happen, so do not leave Phase 2 queued for some later reboot
+                Clear-PostRebootContinuation
+                throw
+            }
         }
         elseif ($needsReboot -and $SkipReboot) {
             Write-StatusMessage "`nReboot required but skipped due to -SkipReboot flag" "Warning"
-            Write-StatusMessage "Please reboot and run this script with -Phase2 flag" "Warning"
+
+            # No countdown here: the user reboots by hand, and Phase 2 should still run after that reboot
+            Write-StatusMessage "Setting up post-reboot continuation..." "Info"
+            $scriptPath = $MyInvocation.MyCommand.Path
+            Set-PostRebootContinuation -ScriptPath $scriptPath -Distribution $Distribution
+
+            Write-StatusMessage "Reboot when you are ready; Phase 2 then starts by itself." "Warning"
+            Write-StatusMessage "If it does not, run this script with the -Phase2 flag after the reboot" "Warning"
             exit 0
         }
         else {
             Write-StatusMessage "`nNo reboot required. Proceeding to Phase 2..." "Success"
             & $MyInvocation.MyCommand.Path -Phase2 -Distribution $Distribution
+            if ($LASTEXITCODE -ne 0) {
+                exit $LASTEXITCODE
+            }
         }
     }
     else {
@@ -274,6 +338,9 @@ try {
         Write-Host "========================================`n" -ForegroundColor Cyan
 
         Write-StatusMessage "Continuing after reboot..." "Info"
+
+        # Drop a RunOnce value left over from a manual -Phase2 run or an earlier attempt, so Phase 2 does not run twice
+        Clear-PostRebootContinuation
 
         # Wait a moment for services to stabilize
         Write-StatusMessage "Waiting for system to stabilize..." "Info"

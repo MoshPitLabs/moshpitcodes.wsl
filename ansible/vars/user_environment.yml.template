@@ -69,10 +69,15 @@ install_ai_tools: true
 # Version Specifications
 # ============================================================================
 
-# Node.js version (from NodeSource)
-# Only the major version (26 in "26.15.0") is used: it selects the NodeSource repository
-# (setup_<major>.x), and apt installs the nodejs package that repository provides.
+# Node.js version (from NodeSource), installed as the pinned apt package
+# nodejs=<version>-<nodejs_package_suffix>, for example nodejs=26.15.0-1nodesource1.
+# The major version (26) also selects the NodeSource repository (setup_<major>.x).
+# The package is put on apt hold so system upgrades do not move it. To update Node.js, change both
+# values to a build listed in https://deb.nodesource.com/node_26.x/dists/nodistro/main/binary-amd64/Packages
 nodejs_version: "26.15.0"
+
+# Debian revision of that NodeSource package (the part after "<version>-")
+nodejs_package_suffix: "1nodesource1"
 
 # Python version (in addition to system python3)
 # Leave empty to use system default
@@ -80,7 +85,16 @@ nodejs_version: "26.15.0"
 python_version: ""
 
 # Go version (if install_golang is true)
+# The tarball is verified against Google's published SHA-256 (the .sha256 file next to it on dl.google.com)
 golang_version: "1.27.5"
+
+# Optional: pin an explicit SHA-256 for the Go tarball instead of fetching Google's .sha256 file.
+# Leave empty to use the published checksum.
+golang_sha256: ""
+
+# Nix release to install (if install_nix is true). The installer is fetched from
+# https://releases.nixos.org/nix/nix-<version>/install and verified against the install.sha256 next to it.
+nix_version: "2.36.0"
 
 # Rust installation method: rustup (recommended)
 # Not used by any role yet: Rust is always installed with rustup (stable toolchain).
@@ -233,7 +247,7 @@ git_config:
     name: "{{ user_full_name }}"
     email: "{{ user_email }}"
   core:
-    editor: neovim
+    editor: nvim
     autocrlf: input
   init:
     defaultBranch: main
@@ -270,9 +284,15 @@ bash_aliases:
   update: "sudo apt update && sudo apt upgrade -y"
   cleanup: "sudo apt autoremove -y && sudo apt autoclean"
 
-# Environment variables to add to .bashrc
+# Environment variables, written as exports to ~/.bashrc_env (owner target_user, mode 0600, hidden from the
+# Ansible output with no_log). ~/.bashrc sources that file when it exists.
+# Values are shell-quoted in the file, so $VAR and backticks in a value are not expanded.
+# SECRETS (API keys, tokens): do not put them in a file that is committed to git. Prefer Doppler
+# (install_doppler) and fetch them at run time. If you must keep one on disk, add it by hand to
+# ~/.bashrc_env outside the "ANSIBLE MANAGED" block, or list it here only in your own uncommitted
+# vars/user_environment.yml. Never commit either file.
 environment_variables:
-  EDITOR: neovim
+  EDITOR: nvim  # /usr/bin/nvim comes from the neovim package in common_packages
   # Add more as needed
 
 # ============================================================================
@@ -334,6 +354,10 @@ ssh_keys_source: "/mnt/YOUR_DRIVE/path/to/your/.ssh"
 
 # Enable GPG key copying from backup location
 copy_gpg_keys: true
+
+# Re-sync the GPG keys from the source on every run (true), or only while ~/.gnupg has no keyring yet
+# (false). The sync is additive: it never deletes files in WSL and keeps files that are newer in WSL.
+gpg_keys_refresh: true
 
 # Source directory for GPG keys (Windows/WSL mount path)
 # Update with your actual path

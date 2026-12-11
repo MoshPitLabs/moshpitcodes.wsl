@@ -50,17 +50,38 @@
         group: "{{ target_user }}"
         mode: "{{ gpg_directory_mode }}"
 
-    - name: Copy entire .gnupg directory from source using rsync
-      shell: |
-        rsync -a --chown={{ target_user }}:{{ target_user }} \
-          --chmod=D700,F600 \
-          --exclude='*.lock' \
-          --exclude='*.tmp' \
-          --exclude='S.gpg-agent*' \
-          --exclude='random_seed' \
-          "{{ gpg_keys_source }}/" "/home/{{ target_user }}/.gnupg/"
-      args:
-        creates: "/home/{{ target_user }}/.gnupg/pubring.kbx"
+    # A classic home keeps its public keys in pubring.kbx; a keyboxd home (GnuPG 2.4+ with use-keyboxd) keeps
+    # them in public-keys.d/pubring.db. Either one counts as an existing keyring.
+    - name: Check whether a GPG keyring already exists
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "/home/{{ target_user }}/.gnupg/pubring.kbx"
+        - "/home/{{ target_user }}/.gnupg/public-keys.d/pubring.db"
+      register: gpg_keyring
+
+    - name: Record whether a GPG keyring already exists
+      ansible.builtin.set_fact:
+        gpg_keyring_exists: "{{ gpg_keyring.results | selectattr('stat.exists') | list | length > 0 }}"
+
+    # Additive sync: nothing is deleted in WSL (no --delete) and --update keeps files that are newer in
+    # WSL than in the source. --no-links (after -a, which implies --links) skips symlinks in the source: a
+    # link such as private-keys-v1.d -> /somewhere would otherwise be recreated in ~/.gnupg, and the root-run
+    # tasks below would then chown and chmod whatever it points to. --omit-dir-times stops directory mtimes
+    # (bumped whenever gpg or gpg-agent creates a file) from showing up as changes. --itemize-changes prints
+    # one line per changed item and nothing when the trees already match, which is what changed_when relies on.
+    - name: Sync .gnupg directory from source using rsync
+      ansible.builtin.command:
+        argv: >-
+          {{ ['rsync', '-a', '--no-links', '--update', '--omit-dir-times', '--itemize-changes',
+              '--chown=' ~ target_user ~ ':' ~ target_user, '--chmod=D700,F600']
+             + (gpg_exclude_patterns | map('regex_replace', '^', '--exclude=') | list)
+             + [gpg_keys_source ~ '/', '/home/' ~ target_user ~ '/.gnupg/'] }}
+      register: gpg_rsync
+      # Count only itemized lines (">f++++++++ name", ".f...p..... name"): with --no-links rsync also prints
+      # 'skipping non-regular file "..."' for every symlink in the source, on every run
+      changed_when: gpg_rsync.stdout_lines | select('match', '^[<>ch.*][fdLDS][^ ]{9} ') | list | length > 0
+      when: gpg_keys_refresh | bool or not gpg_keyring_exists | bool
 
     - name: Find private key files
       find:
@@ -71,9 +92,11 @@
           - "*.asc"
           - "secring.gpg"
           - "pubring.kbx"
+          - "pubring.db"
           - "trustdb.gpg"
         file_type: file
         recurse: true
+        follow: false
       register: gpg_private_files
 
     - name: Set strict permissions on GPG files
@@ -82,6 +105,7 @@
         owner: "{{ target_user }}"
         group: "{{ target_user }}"
         mode: "{{ gpg_private_key_mode }}"
+        follow: false
       loop: "{{ gpg_private_files.files }}"
       when: gpg_private_files.files is defined
       no_log: true  # Don't log file names for security
@@ -99,6 +123,7 @@
         path: "/home/{{ target_user }}/.gnupg/private-keys-v1.d"
       register: private_keys_dir
 
+    # follow: false and isdir: a symlink here is left alone instead of chown/chmod-ing its target as root
     - name: Set permissions on private-keys-v1.d if exists
       file:
         path: "/home/{{ target_user }}/.gnupg/private-keys-v1.d"
@@ -106,7 +131,8 @@
         group: "{{ target_user }}"
         mode: "{{ gpg_directory_mode }}"
         state: directory
-      when: private_keys_dir.stat.exists
+        follow: false
+      when: private_keys_dir.stat.isdir | default(false)
 
     - name: Check if openpgp-revocs.d exists
       ansible.builtin.stat:
@@ -120,7 +146,8 @@
         group: "{{ target_user }}"
         mode: "{{ gpg_directory_mode }}"
         state: directory
-      when: revocs_dir.stat.exists
+        follow: false
+      when: revocs_dir.stat.isdir | default(false)
 
     - name: Configure gpg-agent for SSH support (optional)
       blockinfile:
