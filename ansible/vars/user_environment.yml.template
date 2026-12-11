@@ -72,14 +72,14 @@ install_ai_tools: true
 
 # Node.js version (from NodeSource)
 # Options: 18, 20, 21, etc.
-nodejs_version: "25.2.1"
+nodejs_version: "26.15.0"
 
 # Python version (in addition to system python3)
 # Leave empty to use system default
 python_version: ""
 
 # Go version (if install_golang is true)
-golang_version: "1.25.4"
+golang_version: "1.27.5"
 
 # Rust installation method: rustup (recommended)
 rust_install_method: "rustup"

@@ -50,8 +50,8 @@ install_rust: true
 install_docker: true
 install_doppler: true
 install_nix: false
-nodejs_version: "24.11.1"
-golang_version: "1.25.4"
+nodejs_version: "26.15.0"
+golang_version: "1.27.5"
 docker_compose_version: "2.40.3"
 
 # Kubernetes Tools
