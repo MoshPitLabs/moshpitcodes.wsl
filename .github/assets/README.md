@@ -1,6 +1,6 @@
 # Assets Directory
 
-This directory contains visual assets for the WSL2 DevKit project.
+This directory contains visual assets for the moshpitcodes.wsl project.
 
 ## Directory Structure
 
@@ -16,9 +16,9 @@ This directory contains visual assets for the WSL2 DevKit project.
 
 ### Logo (`logo/`)
 - **Formats**: PNG, SVG
-- **Naming**: `wsl-logo.png`, `wsl-logo.svg`
+- **Naming**: `wsl2-devenv-logo.svg` is the current file
 - **Usage**: Main project logo used in README header
-- **Recommended Size**: 100px-200px for README display
+- **Recommended Size**: 100px-200px for README display (the README uses 200px)
 
 ### Pallet/Banner (`pallet/`)
 - **Formats**: PNG, SVG
@@ -40,7 +40,7 @@ This directory contains visual assets for the WSL2 DevKit project.
 
 The project currently references these assets in [README.md](../../README.md):
 
-- `./.github/assets/logo/wsl-logo.png` - Main logo (100px width)
+- `./.github/assets/logo/wsl2-devenv-logo.svg` - Main logo (200px width)
 - `./.github/assets/pallet/pallet-0.png` - Banner image (800px width)
 
 ## Adding New Assets

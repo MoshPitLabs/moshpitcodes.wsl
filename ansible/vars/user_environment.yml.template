@@ -7,8 +7,10 @@
 # 2. Update all placeholder values (marked with YOUR_*)
 # 3. DO NOT commit user_environment.yml to version control
 #
-# After customizing, run the main playbook:
+# After customizing, run the main playbook from the ansible/ directory:
 #   ansible-playbook -K playbooks/main.yml
+# The playbook also needs ansible.cfg (inventory and roles path): copy ansible.cfg.template
+# to ansible.cfg first. bootstrap.sh only installs Ansible; it does not run the playbook.
 
 # ============================================================================
 # User Configuration
@@ -68,28 +70,33 @@ install_ai_tools: true
 # ============================================================================
 
 # Node.js version (from NodeSource)
-# Options: 18, 20, 21, etc.
+# Only the major version (26 in "26.15.0") is used: it selects the NodeSource repository
+# (setup_<major>.x), and apt installs the nodejs package that repository provides.
 nodejs_version: "26.15.0"
 
 # Python version (in addition to system python3)
 # Leave empty to use system default
+# Not used by any role yet: Python comes from python_packages (apt).
 python_version: ""
 
 # Go version (if install_golang is true)
 golang_version: "1.27.5"
 
 # Rust installation method: rustup (recommended)
+# Not used by any role yet: Rust is always installed with rustup (stable toolchain).
 rust_install_method: "rustup"
 
 # Docker Compose version
+# Not used by the docker role yet: Compose comes from the docker-compose-plugin apt package.
 docker_compose_version: "2.40.3"
 
 # ============================================================================
 # AI Tools Configuration
 # ============================================================================
 
-# All AI tools install as target_user into ~/.local/bin with the vendor's official
-# installer; nothing runs as root. Design: docs/adr/0001-ai-clis-and-t3code-service.md
+# Claude Code, Codex, Antigravity CLI and T3 Code install as target_user into ~/.local/bin
+# with the vendor's official installer; Opencode's script method installs to ~/.opencode/bin.
+# No installer or sign-in command runs as root.
 # After the first run, work through the user checklist in roles/ai-tools/README.md.
 
 # Individual AI tool toggles (if install_ai_tools is true)
@@ -117,7 +124,7 @@ t3code_service_enabled: true
 # T3 Code bind address. Keep it on loopback: T3 Connect needs no inbound port.
 t3code_bind_host: "127.0.0.1"
 
-# Set T3CODE_TELEMETRY_ENABLED=false in ~/.t3/service.env
+# When true, set T3CODE_TELEMETRY_ENABLED=false in ~/.t3/service.env
 t3code_disable_telemetry: false
 
 # Opencode installation method: script (recommended) or npm
@@ -189,7 +196,7 @@ python_packages:
   - python3-setuptools
   - python3-wheel
 
-# Python pip packages (installed globally)
+# Python pip packages (installed for target_user with pip --user, not globally)
 pip_packages:
   - pipenv
   - poetry
@@ -274,11 +281,13 @@ environment_variables:
 
 # Enable systemd in WSL (requires WSL 0.67.6+)
 # This requires Windows 11 or Windows 10 with recent updates.
-# Needed by the T3 Code user service (t3code_service_enabled). After the first
-# run, run `wsl --shutdown` in PowerShell, reopen WSL and re-run the playbook.
+# Writes systemd=true to the [boot] section of /etc/wsl.conf. Needed by the T3 Code user
+# service (t3code_service_enabled); the Docker service and nix-daemon also use systemd.
+# After the first run, run `wsl --shutdown` in PowerShell, reopen WSL and re-run the playbook.
 wsl_enable_systemd: true
 
 # Windows interop (allows running .exe files from WSL)
+# Not used by any role yet: the common role only writes the [boot] systemd setting to /etc/wsl.conf.
 wsl_windows_interop: true
 
 # ============================================================================
@@ -289,9 +298,11 @@ wsl_windows_interop: true
 enable_unattended_upgrades: true
 
 # Install and configure UFW firewall
+# Not used by any role yet: no task installs or configures UFW.
 configure_firewall: false
 
 # Firewall rules (if configure_firewall is true)
+# Not used by any role yet.
 firewall_allowed_ports:
   - "22/tcp"   # SSH
   - "80/tcp"   # HTTP
@@ -362,6 +373,7 @@ ssh_files_to_copy: []
 # ============================================================================
 
 # Enable dotfiles management
+# Not used by any role yet: no task manages dotfiles.
 manage_dotfiles: false
 
 # Dotfiles repository URL (if manage_dotfiles is true)

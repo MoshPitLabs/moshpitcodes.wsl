@@ -19,7 +19,7 @@ ansible-playbook -K --tags "gpg" playbooks/main.yml          # GPG keys only
 ansible-playbook -K --tags "development" playbooks/main.yml  # Development tools only
 ansible-playbook -K --tags "docker" playbooks/main.yml       # Docker only
 ansible-playbook -K --tags "ai-tools" playbooks/main.yml     # AI CLIs and the T3 Code service only
-ansible-playbook -K --tags "t3code" playbooks/main.yml       # One AI tool: claude, codex, antigravity, t3code, opencode
+ansible-playbook -K --tags "t3code" playbooks/main.yml       # One AI tool (claude, codex, antigravity, t3code, opencode)
 
 # Run multiple tags
 ansible-playbook -K --tags "ssh,gpg" playbooks/main.yml
@@ -27,7 +27,8 @@ ansible-playbook -K --tags "ssh,gpg" playbooks/main.yml
 
 ## Configuration
 
-Edit: `~/development/moshpitcodes.wsl/ansible/vars/user_environment.yml`
+Edit: `~/development/moshpitcodes.wsl/ansible/vars/user_environment.yml` (copy it from
+`vars/user_environment.yml.template` first, and copy `ansible.cfg.template` to `ansible.cfg`; both are gitignored)
 
 ### Key Settings
 
@@ -46,14 +47,23 @@ gpg_enable_ssh_support: false
 # Development Tools
 install_development_tools: true
 install_nodejs: true
+install_python: true
 install_golang: true
 install_rust: true
-install_docker: true
+install_ruby: false
 install_doppler: true
-install_nix: false
+install_nix: true
+install_gh_cli: true
+install_docker: true
 nodejs_version: "26.15.0"
 golang_version: "1.27.5"
-docker_compose_version: "2.40.3"
+docker_compose_version: "2.40.3"  # not used by the docker role: Compose comes from docker-compose-plugin
+
+# AI Tools (install_opencode is false in the template)
+install_ai_tools: true
+
+# WSL (systemd is on by default; run `wsl --shutdown` and re-run the playbook after the first run)
+wsl_enable_systemd: true
 ```
 
 ## Quick Commands
@@ -119,7 +129,7 @@ nix --version
 ### Docker
 
 ```bash
-# Start Docker
+# Start Docker (with systemd running it starts automatically)
 sudo service docker start
 
 # Run without sudo (after playbook)
@@ -129,7 +139,8 @@ docker images
 
 ### AI Tools and T3 Code
 
-All AI CLIs live in `~/.local/bin` and belong to your user. After the playbook runs, work through the
+Claude Code, Codex, Antigravity CLI and T3 Code live in `~/.local/bin` and belong to your user (Opencode, off in
+the template, installs to `~/.opencode/bin` with its script method). After the playbook runs, work through the
 user checklist in [roles/ai-tools/README.md](roles/ai-tools/README.md#user-checklist-after-the-playbook-runs).
 
 ```bash
@@ -159,7 +170,7 @@ t3 update         # then t3 service restart if prompted
 ## Verification
 
 ```bash
-# Run verification script
+# Run verification script (needs ansible.cfg and vars/user_environment.yml; it does not check ai-tools)
 cd ~/development/moshpitcodes.wsl/ansible
 ./verify-setup.sh
 
@@ -203,7 +214,10 @@ Tags correspond to roles in the main playbook:
 - `ai-tools` - AI CLIs (Claude Code, Codex, Antigravity, T3 Code, Opencode) and the T3 Code service
 - `cleanup` - Cleanup tasks (apt autoclean/autoremove)
 
-**Granular Tags:** Additional tags are available for specific components: `python`, `nodejs`, `golang`, `rust`, `ruby`, `doppler`, `nix`, `git`, `shell`, `packages`, `security`, `performance`, `claude`, `codex`, `antigravity`, `t3code`, `opencode`. Use `ansible-playbook --list-tags playbooks/main.yml` to see all available tags.
+**Granular Tags:** Additional tags are available for specific components: `update`, `packages`, `git`, `shell`,
+`security`, `performance`, `wsl`, `python`, `nodejs`, `golang`, `rust`, `ruby`, `doppler`, `nix`, `gh`, `claude`,
+`codex`, `antigravity`, `t3code`, `opencode`. Use `ansible-playbook --list-tags playbooks/main.yml` to see all
+available tags.
 
 ## Troubleshooting
 

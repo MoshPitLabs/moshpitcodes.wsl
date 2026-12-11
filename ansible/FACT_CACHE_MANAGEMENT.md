@@ -2,13 +2,15 @@
 
 ## Overview
 
-Ansible uses fact caching to store system information between playbook runs, improving performance by avoiding redundant fact gathering. This document explains how fact caching is configured in this WSL2 DevEnv setup and how to manage it.
+Ansible uses fact caching to store system information between playbook runs, improving performance by avoiding
+redundant fact gathering. This document explains how fact caching is configured in this moshpitcodes.wsl setup and
+how to manage it.
 
 ## Configuration
 
 ### Location
 - **Cache Directory**: `~/.ansible/facts_cache`
-- **Configuration File**: `ansible.cfg`
+- **Configuration File**: `ansible.cfg` (copy it from `ansible.cfg.template`; it is gitignored)
 
 ### Settings
 
@@ -16,16 +18,15 @@ Ansible uses fact caching to store system information between playbook runs, imp
 gathering = smart
 fact_caching = jsonfile
 fact_caching_connection = ~/.ansible/facts_cache
-fact_caching_timeout = 604800  # 7 days
-fact_caching_prefix = wsl2_
+fact_caching_timeout = 86400  # 1 day
 ```
 
 ### Cache Behavior
 
 - **Smart Gathering**: Ansible only gathers facts when needed or when cache is expired
-- **Timeout**: 7 days (604800 seconds) - suitable for relatively stable WSL environment
-- **Format**: JSON files, one per host
-- **Prefix**: `wsl2_` - helps identify cache files for this environment
+- **Timeout**: 1 day (86400 seconds)
+- **Format**: JSON files, one per host. The only inventory host is `localhost` (group `local`), so there is one
+  file for it; the plugin can add a prefix to the file name, so list the directory to see the exact name
 
 ## Cache Management
 
@@ -33,7 +34,7 @@ fact_caching_prefix = wsl2_
 
 View cached facts for localhost:
 ```bash
-cat ~/.ansible/facts_cache/wsl2_local
+cat ~/.ansible/facts_cache/*localhost
 ```
 
 List all cache files:
@@ -51,6 +52,8 @@ du -sh ~/.ansible/facts_cache/
 Use the provided cleanup script to remove stale cache files:
 
 #### Basic Usage
+
+Run the script from the `ansible/` directory of the repository:
 
 ```bash
 # Preview what would be deleted (dry run)
@@ -70,7 +73,7 @@ Use the provided cleanup script to remove stale cache files:
 
 - `--age DAYS`: Delete files older than specified days (default: 30)
 - `--dry-run`: Show what would be deleted without actually deleting
-- `--help`: Display help information
+- `--help`, `-h`: Display help information
 
 ### Manual Cache Clearing
 
@@ -81,7 +84,7 @@ rm -rf ~/.ansible/facts_cache/*
 
 Clear specific host cache:
 ```bash
-rm ~/.ansible/facts_cache/wsl2_local
+rm ~/.ansible/facts_cache/*localhost
 ```
 
 ### Force Fact Gathering
@@ -93,7 +96,8 @@ rm -rf ~/.ansible/facts_cache/*
 ansible-playbook -K playbooks/main.yml
 ```
 
-Or use the `gather_facts: true` directive in your playbook.
+The playbook sets `gather_facts: true`, but with `gathering = smart` a valid cache entry is reused, so clearing
+the cache is how you force fresh facts.
 
 ## When to Clear Cache
 
@@ -131,10 +135,13 @@ Set up a periodic cleanup routine:
 Modify `ansible.cfg` if your environment changes frequently:
 
 ```ini
-# For frequently changing environments (1 day)
+# For frequently changing environments (1 hour)
+fact_caching_timeout = 3600
+
+# For the default (1 day) - current setting
 fact_caching_timeout = 86400
 
-# For stable environments (7 days) - current setting
+# For stable environments (7 days)
 fact_caching_timeout = 604800
 
 # For very stable environments (30 days)
@@ -180,7 +187,7 @@ Add cleanup to cron (optional):
 **Solutions**:
 1. Clear specific host cache
    ```bash
-   rm ~/.ansible/facts_cache/wsl2_local
+   rm ~/.ansible/facts_cache/*localhost
    ```
 
 2. Run with fresh facts
@@ -201,12 +208,12 @@ Add cleanup to cron (optional):
 
 2. Reduce cache timeout in `ansible.cfg`
    ```ini
-   fact_caching_timeout = 86400  # 1 day instead of 7
+   fact_caching_timeout = 3600  # 1 hour instead of the default 1 day
    ```
 
-3. Use cache prefix to identify and remove old entries
+3. Remove old entries by age
    ```bash
-   find ~/.ansible/facts_cache -name "wsl2_*" -mtime +30 -delete
+   find ~/.ansible/facts_cache -type f -mtime +30 -delete
    ```
 
 ## Monitoring
@@ -226,7 +233,7 @@ echo "Newest file: $(find ~/.ansible/facts_cache -type f -printf '%T+ %p\n' | so
 Check what facts are cached:
 ```bash
 # Pretty print cached facts
-python3 -m json.tool ~/.ansible/facts_cache/wsl2_local | less
+python3 -m json.tool ~/.ansible/facts_cache/*localhost | less
 ```
 
 ## Security Considerations

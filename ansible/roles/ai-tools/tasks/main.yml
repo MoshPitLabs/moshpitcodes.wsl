@@ -1,7 +1,6 @@
 ---
 # AI Tools installation tasks
 #
-# Design: docs/adr/0001-ai-clis-and-t3code-service.md
 # Every installer, update and provider command runs as target_user. The only root
 # tasks in this role are the npm probe, legacy root npm removal, loginctl
 # enable-linger and lines in /var/log/ansible-security-audit.log.

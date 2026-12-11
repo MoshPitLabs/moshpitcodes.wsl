@@ -1,9 +1,9 @@
 ---
 # AI Tools role - default variables
 #
-# Design: docs/adr/0001-ai-clis-and-t3code-service.md
-# Every tool installs as target_user into ai_tools_bin_dir. The new tools and the
-# network-facing T3 Code service default to off here (deny by default);
+# Every tool installs as target_user. Claude Code, Codex, Antigravity CLI and T3 Code go into
+# ai_tools_bin_dir; Opencode's script method installs to ~/.opencode/bin. Codex, Antigravity CLI,
+# T3 Code and the network-facing T3 Code service default to off here (deny by default);
 # vars/user_environment.yml carries the user's choices.
 
 # ============================================

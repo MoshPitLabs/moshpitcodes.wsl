@@ -1,5 +1,5 @@
 ---
-# Remove a legacy root npm global package before the per-user install (ADR 0001: D8, D15).
+# Remove a legacy root npm global package before the per-user install.
 #
 # Required vars:
 #   ai_tools_npm_root_package  npm package name to remove from the root global prefix

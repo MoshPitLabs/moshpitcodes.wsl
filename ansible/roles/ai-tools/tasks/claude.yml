@@ -1,5 +1,5 @@
 ---
-# Claude Code: native installer as target_user, then signed-manifest check (ADR 0001: D3, D8)
+# Claude Code: native installer as target_user, then signed-manifest check
 
 - name: Remove the legacy root npm Claude Code
   ansible.builtin.include_tasks: npm_root_remove.yml

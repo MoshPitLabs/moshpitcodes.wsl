@@ -1,6 +1,10 @@
 [defaults]
 # Ansible configuration for WSL2 localhost management
 # See: https://docs.ansible.com/ansible/latest/reference_appendices/config.html
+#
+# Copy this file to ansible.cfg (gitignored) in the ansible/ directory:
+#   cp ansible.cfg.template ansible.cfg
+# Without it the playbooks cannot find the inventory or the roles, and verify-setup.sh fails.
 
 # Inventory file location
 inventory = ./inventory/hosts
@@ -35,6 +39,7 @@ show_custom_stats = True
 gathering = smart
 fact_caching = jsonfile
 fact_caching_connection = ~/.ansible/facts_cache
+# Cache timeout in seconds (86400 = 1 day); see FACT_CACHE_MANAGEMENT.md
 fact_caching_timeout = 86400
 
 # Retry files (disable to avoid clutter)

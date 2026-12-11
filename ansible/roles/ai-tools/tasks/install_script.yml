@@ -1,5 +1,5 @@
 ---
-# Run a vendor install script as target_user (ADR 0001: D2).
+# Run a vendor install script as target_user.
 #
 # Required vars:
 #   ai_tools_installer_tool         short name, used in the temp directory prefix

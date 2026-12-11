@@ -16,9 +16,14 @@ This Ansible setup automatically copies GPG keys from your backup location to WS
 The role:
 
 1. Checks if the source directory exists
-2. Copies all GPG keyring files and configuration
+2. Copies all GPG keyring files and configuration with `rsync`, but only when
+   `~/.gnupg/pubring.kbx` does not exist yet (an existing keyring is never overwritten on re-runs)
 3. Sets proper ownership and permissions
-4. Excludes temporary files (`*.lock`, `*.tmp`, `random_seed`, etc.)
+4. Excludes temporary files (`*.lock`, `*.tmp`, `S.gpg-agent*`, `random_seed`)
+5. Restarts the GPG agent once per playbook run (`gpgconf --kill gpg-agent`, then `gpg-agent --daemon`); the
+   playbook does not start the agent from `~/.bashrc`
+
+The role only runs when `copy_gpg_keys: true`.
 
 ### 2. Directory Structure
 
@@ -38,8 +43,8 @@ Edit `vars/user_environment.yml`:
 # Enable/disable GPG key copying
 copy_gpg_keys: true
 
-# Source directory for GPG keys
-gpg_keys_source: "/path/to/GPG/source"
+# Source directory for GPG keys (WSL mount path)
+gpg_keys_source: "/mnt/f/path/to/.gnupg"
 
 # Enable GPG agent SSH support (use GPG keys for SSH authentication)
 gpg_enable_ssh_support: false
@@ -134,11 +139,13 @@ git log --show-signature
 
 ## GPG Agent Configuration
 
-The GPG agent is automatically configured with:
+When `gpg_enable_ssh_support: true`, the role writes a managed block to `~/.gnupg/gpg-agent.conf` with:
 
 - Cache TTL: 600 seconds (10 minutes)
 - Max cache TTL: 7200 seconds (2 hours)
-- Optional SSH support (if enabled)
+- `enable-ssh-support`
+
+With the default `gpg_enable_ssh_support: false` the role does not create or change `gpg-agent.conf`.
 
 ### Manual GPG Agent Commands
 
@@ -227,7 +234,8 @@ git config --global gpg.program gpg
 ## Security Notes
 
 - GPG directory permissions: 0700 (owner only)
-- Private key permissions: 0600 (owner read/write only)
+- Private key permissions: 0600 (owner read/write only); the copy uses `rsync --chmod=D700,F600`
+- Each copy is logged to `/var/log/ansible-security-audit.log` (mode 0600, root only)
 - Never share private keys
 - Keep backups of revocation certificates
 - Use strong passphrases for private keys
@@ -238,7 +246,7 @@ git config --global gpg.program gpg
 - `~/.gnupg/pubring.kbx` - Public keyring
 - `~/.gnupg/trustdb.gpg` - Trust database
 - `~/.gnupg/private-keys-v1.d/` - Private keys directory
-- `~/.gnupg/gpg-agent.conf` - GPG agent configuration (if SSH support enabled)
+- `~/.gnupg/gpg-agent.conf` - GPG agent configuration (only if `gpg_enable_ssh_support: true`)
 
 ## Verification
 

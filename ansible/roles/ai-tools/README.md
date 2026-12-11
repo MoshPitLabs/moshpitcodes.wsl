@@ -3,18 +3,18 @@
 This role installs AI coding CLIs as your user and runs T3 Code as a loopback-only systemd user service
 that starts when WSL boots.
 
-Design, threat model and residual risks:
-[docs/adr/0001-ai-clis-and-t3code-service.md](../../../docs/adr/0001-ai-clis-and-t3code-service.md).
+Security rationale: everything installs and runs as your user, the service binds to loopback only, and
+Ansible never signs in for you. The risks that remain are listed under [Residual risks](#residual-risks).
 
 ## Installed Tools
 
 | Tool | Command | Installed with | Location | Updates |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Claude Code | `claude` | Native installer (`https://claude.ai/install.sh`) | `~/.local/bin/claude` | Native auto-updater, on the `claude_code_channel` channel |
 | Codex | `codex` | Standalone installer (`https://chatgpt.com/codex/install.sh`) | `~/.local/bin/codex` | Self-updates; set `codex_version` to pin |
 | Antigravity CLI | `agy` | Official installer (`https://antigravity.google/cli/install.sh`) | `~/.local/bin/agy` | Self-updates in the background |
 | T3 Code | `t3` | Official installer (`https://t3.codes/install.sh`) | `~/.local/bin/t3`, runtime in `~/.t3` | You run `t3 update` |
-| Opencode | `opencode` | Install script, or npm with user prefix | `~/.opencode/bin/opencode` or `~/.local/bin/opencode` | Re-run the installer |
+| Opencode | `opencode` | Install script, or npm with user prefix | `~/.opencode/bin/opencode` or `~/.local/bin/opencode` | Not updated by the role: it installs only when the binary is missing |
 
 ## How the role works
 
@@ -98,14 +98,14 @@ template) turns them on.
 ### Locations
 
 | Variable | Default | Notes |
-|---|---|---|
+| --- | --- | --- |
 | `ai_tools_home` | `/home/{{ target_user }}` | |
-| `ai_tools_bin_dir` | `{{ ai_tools_home }}/.local/bin` | Install directory for all CLIs |
+| `ai_tools_bin_dir` | `{{ ai_tools_home }}/.local/bin` | Install directory for Claude Code, Codex, agy, t3 (and Opencode's npm method) |
 
 ### Claude Code
 
 | Variable | Default | Notes |
-|---|---|---|
+| --- | --- | --- |
 | `install_claude_code` | `true` | Template: `true` |
 | `claude_code_channel` | `stable` | `stable`, `latest` or `X.Y.Z`; also the auto-update channel |
 | `claude_code_installer_url` | `https://claude.ai/install.sh` | |
@@ -114,12 +114,13 @@ template) turns them on.
 | `claude_code_signing_key_url` | `https://downloads.claude.ai/keys/claude-code.asc` | |
 | `claude_code_signing_key_fingerprint` | `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE` | Pinned in this repository |
 | `claude_code_release_base_url` | `https://downloads.claude.ai/claude-code-releases` | |
-| `claude_code_remove_npm_global` | `true` | Remove a root npm `@anthropic-ai/claude-code` first |
+| `claude_code_remove_npm_global` | `true` | Remove a root npm copy of `claude_code_package` first |
+| `claude_code_package` | `@anthropic-ai/claude-code` | Legacy npm package name, used only for that removal |
 
 ### Codex
 
 | Variable | Default | Notes |
-|---|---|---|
+| --- | --- | --- |
 | `install_codex` | `false` | Template: `true` |
 | `codex_version` | `latest` | Or `X.Y.Z` to pin |
 | `codex_installer_url` | `https://chatgpt.com/codex/install.sh` | |
@@ -129,7 +130,7 @@ template) turns them on.
 ### Antigravity CLI
 
 | Variable | Default | Notes |
-|---|---|---|
+| --- | --- | --- |
 | `install_antigravity_cli` | `false` | Template: `true` |
 | `antigravity_cli_installer_url` | `https://antigravity.google/cli/install.sh` | No version pin is available |
 | `antigravity_cli_installer_sha256` | `""` | |
@@ -137,7 +138,7 @@ template) turns them on.
 ### T3 Code
 
 | Variable | Default | Notes |
-|---|---|---|
+| --- | --- | --- |
 | `install_t3code` | `false` | Template: `true` |
 | `t3code_installer_url` | `https://t3.codes/install.sh` | |
 | `t3code_installer_sha256` | `""` | |
@@ -148,12 +149,12 @@ template) turns them on.
 | `t3code_port` | `3773` | |
 | `t3code_allow_non_loopback` | `false` | Explicit, deliberate opt-out only |
 | `t3code_disable_telemetry` | `false` | Writes `T3CODE_TELEMETRY_ENABLED=false` to `service.env` |
-| `wsl_enable_systemd` | (common role) | Template: `true`. Required for the service |
+| `wsl_enable_systemd` | unset (treated as `false`) | Template: `true`. Required for the service |
 
 ### Opencode
 
 | Variable | Default | Notes |
-|---|---|---|
+| --- | --- | --- |
 | `install_opencode` | `true` | Template: `false` |
 | `opencode_install_method` | `script` | `script` (`~/.opencode/bin`) or `npm` (user prefix, `~/.local/bin`) |
 | `opencode_install_script` | `https://opencode.ai/install` | |
@@ -197,6 +198,34 @@ Ansible stops at installing and checking. These steps are yours.
 > Through the `docker` group and Windows interop, that reaches root in the distro and your Windows
 > account. Device approval and a strong account sign-in lower the likelihood, not the impact.
 
+## Residual risks
+
+The role installs and checks what it can. These risks stay with you; read them before you turn on the T3 Code
+service.
+
+- **Remote control through T3 Connect (high).** Whoever controls your T3 Connect account, or a device you
+  approved, controls a shell as your user. Through the `docker` group (`docker_add_user_to_group` is `true` in
+  the template) and Windows interop, that reaches root in the distro and your Windows account. The loopback bind
+  (no inbound port), device approval and a strong account sign-in lower the likelihood, not the impact. Checklist
+  items 4 to 8 and 10 are the mitigations.
+- **Installer and binary trust (medium).** Only Claude Code is verified independently (signed release manifest,
+  fingerprint pinned in the role), but that check runs only after Claude Code's installer has already run the
+  downloaded binary. For Codex, Antigravity and T3 Code you rely on what each vendor's own installer
+  checks; `*_installer_sha256` pins only the install script. Antigravity has no version pin, and Codex and
+  Antigravity update themselves outside Ansible. A compromised vendor release origin means code execution as your
+  user.
+- **Agents run as your user (medium).** The agents can reach whatever you can: `~/.ssh` and `~/.gnupg` (the
+  `ssh-keys` and `gpg-keys` roles copy keys there), the loaded `ssh-agent`, the Docker socket and `/mnt/c`. The
+  always-on service widens the time window for that.
+- **Loopback port and Windows (low).** WSL localhost forwarding (`02-Configure-WSL2.ps1` writes
+  `localhostForwarding=true` by default) may make `127.0.0.1:3773` reachable from Windows processes. This is
+  assumed, not verified. T3's pairing and session sign-in are what gate access.
+- **Undocumented credential storage (low).** The location and modes of T3 Connect credentials are not
+  documented. The role relies on `~/.t3/userdata` being `0700` and keeps that mode (not recursive).
+- **Uptime (info).** T3 runs only while the WSL distro runs. Keeping the distro up after Windows sign-in is a
+  Windows-side setting and is out of scope for this role.
+- **Opencode.** See [Opencode notes](#opencode-notes).
+
 ## Opencode notes
 
 - **Opencode:** configuration is documented at <https://opencode.ai/docs>. The install script adds
@@ -210,8 +239,8 @@ Residual risk of Opencode:
 
 ## Dependencies
 
-- `common` role: `curl`, `jq` and `gnupg` (for the Claude Code signature check), and systemd in
-  `/etc/wsl.conf` when `wsl_enable_systemd: true`.
+- `common` role: `gnupg` (`/usr/bin/gpg`, for the Claude Code signature check; the template's `common_packages`
+  list includes it, and so does `curl`), and systemd in `/etc/wsl.conf` when `wsl_enable_systemd: true`.
 - `development` role: Node.js and npm, only for Opencode's npm method.
 - `iproute2` (`ss`), which ships with Ubuntu.
 
@@ -262,7 +291,9 @@ rm -rf ~/.opencode                # Opencode script method
 sudo loginctl disable-linger "$USER"   # if nothing else needs your user services at boot
 ```
 
-Then set the matching `install_*` variables to `false`.
+The role also left managed blocks in `~/.bashrc` (`ANSIBLE MANAGED AI TOOLS PATH`,
+`ANSIBLE MANAGED CLAUDE CODE`, `ANSIBLE MANAGED OPENCODE INFO`); delete them if you no longer want them. Then set
+the matching `install_*` variables to `false`.
 
 ### Removing a previous Gemini CLI install
 

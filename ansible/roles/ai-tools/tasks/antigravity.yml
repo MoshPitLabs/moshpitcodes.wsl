@@ -1,6 +1,6 @@
 ---
-# Antigravity CLI (agy): official installer as target_user (ADR 0001: D5)
-# The CLI updates itself in the background; the installer has no version pin (residual risk R2).
+# Antigravity CLI (agy): official installer as target_user
+# The CLI updates itself in the background; the installer has no version pin (see "Residual risks" in the role README).
 
 - name: Check for the Antigravity CLI in the user bin directory
   ansible.builtin.stat:

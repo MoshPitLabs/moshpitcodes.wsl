@@ -1,5 +1,5 @@
 ---
-# T3 Code CLI (t3): official installer as target_user, service.env and modes (ADR 0001: D6, D11, D12)
+# T3 Code CLI (t3): official installer as target_user, service.env and modes
 # After the first install the user updates T3 Code with its own update command; Ansible never does.
 
 - name: Check for T3 Code in the user bin directory

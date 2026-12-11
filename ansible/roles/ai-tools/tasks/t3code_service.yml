@@ -1,7 +1,7 @@
 ---
-# T3 Code systemd user service, started at WSL boot through linger (ADR 0001: D9, D10, D11, D15)
+# T3 Code systemd user service, started at WSL boot through linger
 # The only t3 subcommands Ansible runs are --version, 'service install' and 'service restart'.
-# Remote-access setup, T3 Connect sign-in, pairing, auth and status are left to the user (ADR D13).
+# Remote-access setup, T3 Connect sign-in, pairing, auth and status are left to the user.
 # systemctl and ss run by absolute path so a binary in ~/.local/bin cannot stand in for them.
 
 - name: Defer the T3 Code service until systemd runs

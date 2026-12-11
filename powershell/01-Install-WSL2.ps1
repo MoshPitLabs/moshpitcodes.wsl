@@ -7,8 +7,9 @@
 .DESCRIPTION
     This script automates the installation of WSL2 on Windows. It handles:
     - Enabling required Windows features (WSL and Virtual Machine Platform)
-    - Automatic reboot handling with continuation via RunOnce registry
-    - Installing Ubuntu distribution
+    - Automatic reboot handling with continuation via RunOnce registry (only when a reboot is required;
+      otherwise Phase 2 runs straight away)
+    - Installing the distribution (without launching it; start it from the Start Menu to create your user)
     - Setting WSL2 as default version
     - Verification of successful installation
 
@@ -16,22 +17,28 @@
     Skip automatic reboot even if required. Use for manual reboot control.
 
 .PARAMETER Phase2
-    Internal parameter for post-reboot continuation. Do not use manually.
+    Run only the second phase (install the distribution). The script sets this itself for the
+    post-reboot continuation (RunOnce, started with powershell.exe, i.e. Windows PowerShell 5.1).
+    Pass it manually to continue after a reboot you did yourself, for example after -SkipReboot.
 
 .PARAMETER Distribution
     WSL distribution to install. Default is "Ubuntu".
 
 .EXAMPLE
-    .\Install-WSL2.ps1
+    .\01-Install-WSL2.ps1
     Standard installation with automatic reboot handling.
 
 .EXAMPLE
-    .\Install-WSL2.ps1 -Distribution Ubuntu-22.04
+    .\01-Install-WSL2.ps1 -Distribution Ubuntu-22.04
     Install specific Ubuntu version.
 
 .EXAMPLE
-    .\Install-WSL2.ps1 -SkipReboot
+    .\01-Install-WSL2.ps1 -SkipReboot
     Install features but skip automatic reboot.
+
+.EXAMPLE
+    .\01-Install-WSL2.ps1 -Phase2
+    Continue with the distribution install after a manual reboot.
 #>
 
 [CmdletBinding()]
@@ -178,7 +185,7 @@ function Show-CompletionMessage {
     Write-Host "`nNext Steps:" -ForegroundColor Cyan
     Write-Host "1. Launch $Distribution from the Start Menu to complete user setup" -ForegroundColor White
     Write-Host "2. Create your Linux username and password when prompted" -ForegroundColor White
-    Write-Host "3. Run the Configure-WSL2.ps1 script to optimize WSL settings" -ForegroundColor White
+    Write-Host "3. Run powershell/02-Configure-WSL2.ps1 to optimize WSL settings" -ForegroundColor White
     Write-Host "4. Clone this repository in WSL and run ansible/bootstrap.sh to set up Ansible" -ForegroundColor White
 
     Write-Host "`nUseful Commands:" -ForegroundColor Cyan

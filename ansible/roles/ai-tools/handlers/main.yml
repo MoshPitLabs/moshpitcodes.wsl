@@ -1,5 +1,5 @@
 ---
-# AI Tools role handlers (ADR 0001: D12)
+# AI Tools role handlers
 # 'restart t3code' restarts the T3 Code user service after a service.env change,
 # only when systemd runs and the unit is enabled. systemctl runs by absolute path.
 

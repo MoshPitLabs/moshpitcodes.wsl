@@ -5,10 +5,12 @@
 gpg_directory_mode: "0700"
 
 # GPG file permissions
+# gpg_public_key_mode is not applied by any task yet
 gpg_private_key_mode: "0600"
 gpg_public_key_mode: "0644"
 
 # Files/directories to exclude from copying
+# Not read by the role yet: the rsync excludes are written out in tasks/main.yml
 gpg_exclude_patterns:
   - "*.lock"
   - "*.tmp"

@@ -1,5 +1,5 @@
 ---
-# Opencode: install script (D2 pattern) or npm with a user prefix, as target_user (ADR 0001: D8)
+# Opencode: install script (the shared install_script.yml) or npm with a user prefix, as target_user
 
 - name: Set the Opencode binary path
   ansible.builtin.set_fact:

@@ -1,6 +1,6 @@
 ---
 # Verify the installed Claude Code binary against Anthropic's GPG-signed release
-# manifest, with the signing key fingerprint pinned in this repository (ADR 0001: D3).
+# manifest, with the signing key fingerprint pinned in this repository.
 # Runs on every play, so it also covers versions the native auto-updater installed.
 # Any mismatch fails the play; Ansible never deletes the install itself.
 # gpg runs by absolute path so a binary in ~/.local/bin cannot stand in for it.

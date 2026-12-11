@@ -1,5 +1,5 @@
 ---
-# Codex: standalone installer as target_user, not npm (ADR 0001: D4, D8)
+# Codex: standalone installer as target_user, not npm
 
 - name: Remove the legacy root npm Codex
   ansible.builtin.include_tasks: npm_root_remove.yml
