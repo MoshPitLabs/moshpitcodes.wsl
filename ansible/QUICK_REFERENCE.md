@@ -16,7 +16,7 @@ ansible-playbook --check playbooks/main.yml
 # Run specific roles only
 ansible-playbook -K --tags "ssh" playbooks/main.yml          # SSH keys only
 ansible-playbook -K --tags "gpg" playbooks/main.yml          # GPG keys only
-ansible-playbook -K --tags "kubernetes" playbooks/main.yml   # Kubernetes tools only
+ansible-playbook -K --tags "development" playbooks/main.yml  # Development tools only
 ansible-playbook -K --tags "docker" playbooks/main.yml       # Docker only
 ansible-playbook -K --tags "ai-tools" playbooks/main.yml     # AI/ML tools only
 
@@ -53,12 +53,6 @@ install_nix: false
 nodejs_version: "26.15.0"
 golang_version: "1.27.5"
 docker_compose_version: "2.40.3"
-
-# Kubernetes Tools
-install_kubernetes_tools: true
-terraform_version: "1.13.5"
-kubectl_version: "1.32.0"
-talosctl_version: "1.9.2"
 ```
 
 ## Quick Commands
@@ -87,21 +81,6 @@ git commit -S -m "Signed commit"
 
 # Verify GPG setup
 echo "test" | gpg --clearsign
-```
-
-### Kubernetes Tools
-
-```bash
-# Check versions
-kubectl version --client
-talosctl version --client
-terraform version
-
-# Use kubectl alias
-k get pods
-
-# Get kubectl completions
-kubectl get <TAB><TAB>
 ```
 
 ### Doppler
@@ -177,8 +156,6 @@ ssh-add -l
 gpg --list-secret-keys
 
 # Verify tools
-kubectl version --client
-terraform version
 doppler --version
 nix --version
 ```
@@ -192,7 +169,6 @@ Tags correspond to roles in the main playbook:
 - `ssh` - SSH key copying and agent setup
 - `gpg` - GPG key copying and configuration
 - `development` - Development tools and programming languages
-- `kubernetes` - Kubernetes tools (kubectl, terraform, talosctl)
 - `docker` - Docker and Docker Compose
 - `ai-tools` - AI/ML tools and frameworks
 - `cleanup` - Cleanup tasks (apt autoclean/autoremove)

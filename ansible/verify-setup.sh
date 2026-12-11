@@ -124,7 +124,7 @@ fi
 
 # Check roles
 section "Ansible Roles"
-for role in common ssh-keys gpg-keys development kubernetes-tools docker; do
+for role in common ssh-keys gpg-keys development docker; do
     if [ -d "roles/$role" ]; then
         check_pass "Role '$role' exists"
 
@@ -169,7 +169,7 @@ check_pass "CPU Cores: $cpu_count"
 
 # Check optional tools
 section "Optional Development Tools"
-for tool in git curl wget vim docker node npm go rustc ruby terraform kubectl talosctl doppler gpg; do
+for tool in git curl wget vim docker node npm go rustc ruby doppler gpg; do
     if command -v $tool &> /dev/null; then
         check_pass "$tool installed"
     else

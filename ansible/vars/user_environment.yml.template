@@ -51,9 +51,6 @@ install_rust: true
 # Install Ruby and gems
 install_ruby: false
 
-# Install Kubernetes tools (kubectl, Terraform, talosctl)
-install_kubernetes_tools: true
-
 # Install Doppler CLI for secrets management
 install_doppler: true
 
@@ -86,16 +83,6 @@ rust_install_method: "rustup"
 
 # Docker Compose version
 docker_compose_version: "2.40.3"
-
-# Kubernetes tools versions
-terraform_version: "1.14.0"
-kubectl_version: "1.34.2"
-talosctl_version: "1.10.8"
-
-# Individual tool toggles (if install_kubernetes_tools is true)
-install_terraform: true
-install_kubectl: true
-install_talosctl: true
 
 # ============================================================================
 # AI Tools Configuration

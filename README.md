@@ -60,8 +60,7 @@
 
 Complete automation solution for installing and configuring WSL2 (Windows Subsystem for Linux) on Windows 11
 with a comprehensive Ubuntu development environment managed by Ansible. This two-phase approach automates
-everything from WSL2 installation to a fully configured development workspace with Docker, Kubernetes tools,
-AI tools, and more.
+everything from WSL2 installation to a fully configured development workspace with Docker, AI tools, and more.
 
 > **Note:** Throughout this documentation, `~/development/moshpitcodes.wsl` is used as an example path.
 > You can clone the repository to any location you prefer - just adjust the paths accordingly.
@@ -72,7 +71,7 @@ AI tools, and more.
 
 - [powershell/](powershell/) - PowerShell scripts for WSL2 installation and configuration on Windows
 - [ansible/](ansible/) - Ansible playbooks and roles for Ubuntu environment configuration
-- [ansible/roles/](ansible/roles/) - Modular roles for common, development, docker, kubernetes, and AI tools
+- [ansible/roles/](ansible/roles/) - Modular roles for common, development, docker, and AI tools
 - [ansible/vars/](ansible/vars/) - User configuration and environment variables
 - [QUICK_START.md](QUICK_START.md) - Quick start guide for immediate setup
 - [ansible/QUICK_REFERENCE.md](ansible/QUICK_REFERENCE.md) - Command reference guide
@@ -88,7 +87,6 @@ AI tools, and more.
 | **Common Role** | System packages, utilities, security updates, and base configuration |
 | **SSH/GPG Keys** | Secure key management with automatic copying and permissions |
 | **Development Tools** | Node.js, Go, Python, Rust, Ruby with version management |
-| **Kubernetes Tools** | kubectl, terraform, talosctl for container orchestration |
 | **Docker Setup** | Docker and Docker Compose with proper permissions |
 | **AI Tools** | Claude Code, Gemini CLI, and Opencode for AI-assisted development |
 
@@ -229,7 +227,6 @@ install_python: true
 install_golang: true
 install_rust: false
 install_ruby: false
-install_kubernetes_tools: true
 install_doppler: true
 install_ai_tools: true
 ```
@@ -246,11 +243,6 @@ install_ai_tools: true
 nodejs_version: "26.15.0"
 golang_version: "1.27.5"
 docker_compose_version: "2.40.3"
-
-# Kubernetes Tools Versions
-terraform_version: "1.13.5"
-kubectl_version: "1.32.0"
-talosctl_version: "1.9.2"
 ```
 
 </details>
@@ -314,15 +306,13 @@ flowchart TD
                     GPG["gpg-keys - GPG setup"]
                     Dev["development - languages & tools"]
                     Docker["docker - containerization"]
-                    K8s["kubernetes-tools - orchestration"]
                     AI["ai-tools - AI assistants"]
 
                     Common --> SSH
                     SSH --> GPG
                     GPG --> Dev
                     Dev --> Docker
-                    Docker --> K8s
-                    K8s --> AI
+                    Docker --> AI
                 end
             end
         end
@@ -359,7 +349,6 @@ ansible-playbook -K --tags "ai-tools" playbooks/main.yml
 # - ssh: SSH key copying and configuration
 # - gpg: GPG key copying and configuration
 # - development: Development tools and programming languages
-# - kubernetes: Kubernetes tools (kubectl, terraform, talosctl)
 # - docker: Docker installation and configuration
 # - ai-tools: AI/ML tools and frameworks
 # - cleanup: Cleanup tasks (apt autoclean/autoremove)
@@ -408,7 +397,7 @@ cd ~/development/moshpitcodes.wsl/ansible
 # What it checks:
 # - Ansible installation and version
 # - Installed roles and their configurations
-# - Command availability (docker, kubectl, terraform, etc.)
+# - Command availability (docker, node, go, etc.)
 # - Service status (Docker daemon)
 # - SSH keys and agent status
 # - GPG keys status
