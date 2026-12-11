@@ -9,10 +9,10 @@
     to optimize WSL2 resource allocation and behavior.
 
 .PARAMETER Memory
-    Memory allocation for WSL2 (e.g., "4GB", "8GB"). Default is 4GB.
+    Memory allocation for WSL2 (e.g., "4GB", "8GB"). Default is 8GB.
 
 .PARAMETER Processors
-    Number of CPU cores to allocate. Default is 2.
+    Number of CPU cores to allocate. Default is 6.
 
 .PARAMETER Swap
     Swap size (e.g., "1GB", "2GB"). Default is 1GB.
@@ -39,10 +39,10 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^[0-9]+[GM]B$', ErrorMessage = "Memory must be in format like '4GB' or '512MB'")]
-    [string]$Memory = "4GB",
+    [string]$Memory = "8GB",
 
     [ValidateRange(1, 128)]
-    [int]$Processors = 2,
+    [int]$Processors = 6,
 
     [ValidatePattern('^[0-9]+[GM]B$', ErrorMessage = "Swap must be in format like '1GB' or '512MB'")]
     [string]$Swap = "1GB",

@@ -443,7 +443,7 @@ systemd and prints **"T3 service deferred"**.
 ### 02-Configure-WSL2.ps1
 
 ```powershell
-# Default configuration (4GB RAM, 2 CPUs)
+# Default configuration (8GB RAM, 6 CPUs)
 .\powershell\02-Configure-WSL2.ps1
 
 # Custom resource allocation
