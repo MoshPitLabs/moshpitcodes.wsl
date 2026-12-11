@@ -88,7 +88,7 @@ everything from WSL2 installation to a fully configured development workspace wi
 | **SSH/GPG Keys** | Secure key management with automatic copying and permissions |
 | **Development Tools** | Node.js, Go, Python, Rust, Ruby with version management |
 | **Docker Setup** | Docker and Docker Compose with proper permissions |
-| **AI Tools** | Claude Code, Gemini CLI, and Opencode for AI-assisted development |
+| **AI Tools** | Claude Code, Codex, Antigravity CLI and T3 Code (loopback-only user service), installed as the user; optional Opencode |
 
 <br/>
 
@@ -235,6 +235,34 @@ install_ai_tools: true
 
 <details>
 <summary>
+<b>AI Tools</b>
+</summary>
+
+```yaml
+# Every AI tool installs as target_user into ~/.local/bin; nothing runs as root.
+install_claude_code: true
+install_codex: true
+install_antigravity_cli: true
+install_t3code: true
+install_opencode: false
+
+claude_code_channel: "stable"     # stable, latest or X.Y.Z
+codex_version: "latest"           # latest or X.Y.Z
+t3code_channel: "stable"          # stable or nightly
+t3code_service_enabled: true      # systemd user service, starts at WSL boot
+t3code_bind_host: "127.0.0.1"     # loopback only
+t3code_disable_telemetry: false
+
+# Required by the T3 Code service
+wsl_enable_systemd: true
+```
+
+See [ansible/roles/ai-tools/README.md](ansible/roles/ai-tools/README.md) for every variable.
+
+</details>
+
+<details>
+<summary>
 <b>Version Specifications</b>
 </summary>
 
@@ -350,12 +378,53 @@ ansible-playbook -K --tags "ai-tools" playbooks/main.yml
 # - gpg: GPG key copying and configuration
 # - development: Development tools and programming languages
 # - docker: Docker installation and configuration
-# - ai-tools: AI/ML tools and frameworks
+# - ai-tools: AI CLIs and the T3 Code service
+#   (per tool: claude, codex, antigravity, t3code, opencode)
 # - cleanup: Cleanup tasks (apt autoclean/autoremove)
 
 # List all available tags
 ansible-playbook --list-tags playbooks/main.yml
 ```
+
+## AI Tools and the T3 Code Service
+
+The `ai-tools` role installs Claude Code, Codex, Antigravity CLI (`agy`) and T3 Code (`t3`) as your user,
+with each vendor's official installer, into `~/.local/bin`. T3 Code runs as the systemd user service
+`t3code.service`, bound to `127.0.0.1:3773`, and starts when WSL boots (lingering). Remote access goes
+through T3 Connect, which you sign in to by hand. Ansible never signs in to anything for you. Design and
+risks: [docs/adr/0001-ai-clis-and-t3code-service.md](docs/adr/0001-ai-clis-and-t3code-service.md).
+
+The first run needs two passes when systemd is not running yet: the first pass installs the CLIs, turns on
+systemd and prints **"T3 service deferred"**.
+
+### After the playbook runs
+
+1. If the run printed **"T3 service deferred"**, exit all WSL shells, run `wsl --shutdown` in PowerShell,
+   reopen WSL, and run `ansible-playbook -K playbooks/main.yml --tags ai-tools`.
+2. Check the service: `systemctl --user status t3code` shows `active`, `t3 service status` shows the log
+   path, and `ss -ltn | grep 3773` shows only `127.0.0.1:3773`.
+3. Sign in to each provider yourself, in a terminal: `claude` (then `/login`), `codex login`, `agy`
+   (browser sign-in). Check that `~/.claude/.credentials.json` is `-rw-------`.
+4. T3 Connect: run `t3 up --connect --no-lan`. Never use `--lan` or `--yes`. Open the sign-in link on a
+   trusted device and confirm the codes match before approving.
+5. In T3, open **Settings, Sharing & access** and turn on **Require approval for new devices**.
+6. Protect the T3 Connect account with the strongest sign-in it offers and a verified email you control.
+   Never use `t3 connect --for` with an address that is not yours.
+7. Review connected devices regularly and revoke unknown ones (`t3 auth connect-device revoke <code>`, or
+   Settings). If a device or the account is lost, run `t3 connect logout`.
+8. Treat pairing URLs and codes as passwords. Keep them out of chats, issues, screenshots and logs.
+9. Keep API keys out of `~/.bashrc` and `environment_variables`. Secrets in `~/.t3/service.env` stay at
+   `0600` (Ansible enforces this); run `t3 service restart` after editing it.
+10. Harden: put passphrases on SSH keys, prefer restricted permission modes for remote threads, enable
+    Claude Code's sandbox, and consider leaving the `docker` group (`docker_add_user_to_group: false`).
+11. Updates: `claude doctor` shows Claude Code auto-update status; run `t3 update` for T3 (then
+    `t3 service restart` if prompted). Codex and `agy` update themselves. Re-run the playbook to re-verify
+    the Claude Code signature after updates.
+12. Keep host and phone clocks on automatic time. T3 Connect uses short-lived signed proofs.
+
+> [!WARNING]
+> Whoever controls your T3 Connect account, or a device you approved, gets a shell as your user. Through
+> the `docker` group and Windows interop that reaches root in the distro and your Windows account.
 
 ## PowerShell Scripts
 

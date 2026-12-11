@@ -1,0 +1,53 @@
+---
+# Run a vendor install script as target_user (ADR 0001: D2).
+#
+# Required vars:
+#   ai_tools_installer_tool         short name, used in the temp directory prefix
+#   ai_tools_installer_url          HTTPS URL of the install script
+#   ai_tools_installer_sha256       optional SHA-256 pin of the script ("" = no pin)
+#   ai_tools_installer_interpreter  bash or sh
+#   ai_tools_installer_args         list of script arguments
+#   ai_tools_installer_env          extra environment, merged over ai_tools_user_env
+#
+# The script lands in a fresh, user-owned 0700 directory from mkdtemp, runs with
+# argv (no shell, no pipe) and the directory is removed afterwards.
+
+- name: Run the installer for {{ ai_tools_installer_tool }}
+  become: true
+  become_user: "{{ target_user }}"
+  block:
+    - name: Create a private directory for the installer of {{ ai_tools_installer_tool }}
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: "ai-tools-{{ ai_tools_installer_tool }}."
+      register: ai_tools_installer_tmp
+
+    - name: Download the installer of {{ ai_tools_installer_tool }}
+      ansible.builtin.get_url:
+        url: "{{ ai_tools_installer_url }}"
+        dest: "{{ ai_tools_installer_tmp.path }}/install.sh"
+        mode: "0700"
+        checksum: >-
+          {{ ('sha256:' ~ ai_tools_installer_sha256)
+             if (ai_tools_installer_sha256 | default('') | length > 0) else omit }}
+      register: ai_tools_installer_download
+      retries: 3
+      delay: 5
+      until: ai_tools_installer_download is succeeded
+
+    - name: Execute the installer of {{ ai_tools_installer_tool }}
+      ansible.builtin.command:
+        argv: >-
+          {{ [ai_tools_installer_interpreter, ai_tools_installer_tmp.path ~ '/install.sh']
+             + (ai_tools_installer_args | default([])) }}
+        chdir: "{{ ai_tools_home }}"
+      environment: "{{ ai_tools_user_env | combine(ai_tools_installer_env | default({})) }}"
+      timeout: 600
+      changed_when: true
+
+  always:
+    - name: Remove the installer directory of {{ ai_tools_installer_tool }}
+      ansible.builtin.file:
+        path: "{{ ai_tools_installer_tmp.path }}"
+        state: absent
+      when: ai_tools_installer_tmp.path is defined

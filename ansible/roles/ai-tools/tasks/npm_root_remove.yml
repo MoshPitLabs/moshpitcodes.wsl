@@ -1,0 +1,28 @@
+---
+# Remove a legacy root npm global package before the per-user install (ADR 0001: D8, D15).
+#
+# Required vars:
+#   ai_tools_npm_root_package  npm package name to remove from the root global prefix
+
+- name: Remove the legacy root npm global {{ ai_tools_npm_root_package }}
+  community.general.npm:
+    name: "{{ ai_tools_npm_root_package }}"
+    global: true
+    state: absent
+  become: true
+  become_user: root
+  register: ai_tools_npm_root_removal
+
+- name: Log the root npm removal of {{ ai_tools_npm_root_package }}
+  ansible.builtin.lineinfile:
+    path: /var/log/ansible-security-audit.log
+    line: >-
+      {{ ansible_date_time.iso8601 }} | AI_TOOLS_NPM_ROOT_REMOVED | package={{ ai_tools_npm_root_package }}
+      | ansible_user={{ ansible_user_id }}
+    create: true
+    mode: "0600"
+    owner: root
+    group: root
+  become: true
+  become_user: root
+  when: ai_tools_npm_root_removal is changed

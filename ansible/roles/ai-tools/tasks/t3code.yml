@@ -1,0 +1,96 @@
+---
+# T3 Code CLI (t3): official installer as target_user, service.env and modes (ADR 0001: D6, D11, D12)
+# After the first install the user updates T3 Code with its own update command; Ansible never does.
+
+- name: Check for T3 Code in the user bin directory
+  ansible.builtin.stat:
+    path: "{{ ai_tools_bin_dir }}/t3"
+  become: true
+  become_user: "{{ target_user }}"
+  register: ai_tools_t3_bin
+
+- name: Install T3 Code
+  ansible.builtin.include_tasks: install_script.yml
+  vars:
+    ai_tools_installer_tool: t3code
+    ai_tools_installer_url: "{{ t3code_installer_url }}"
+    ai_tools_installer_sha256: "{{ t3code_installer_sha256 }}"
+    ai_tools_installer_interpreter: sh
+    ai_tools_installer_args: []
+    ai_tools_installer_env: >-
+      {{ {'T3CODE_CHANNEL': t3code_channel,
+          'T3CODE_INSTALL_BIN_DIR': ai_tools_bin_dir,
+          'T3CODE_HOME': ai_tools_home ~ '/.t3'}
+         | combine({'T3CODE_VERSION': t3code_version} if (t3code_version | length > 0) else {}) }}
+  when: not ai_tools_t3_bin.stat.exists
+
+- name: Verify the T3 Code installation
+  ansible.builtin.command:
+    argv: ["{{ ai_tools_bin_dir }}/t3", "--version"]
+  environment: "{{ ai_tools_user_env }}"
+  become: true
+  become_user: "{{ target_user }}"
+  register: ai_tools_t3_version
+  changed_when: false
+  check_mode: false
+  when: ai_tools_t3_bin.stat.exists or not ansible_check_mode
+
+- name: Set the T3 Code status
+  ansible.builtin.set_fact:
+    ai_tools_status_t3code: >-
+      {{ 'present' if ai_tools_t3_bin.stat.exists else 'installed' }},
+      {{ ai_tools_t3_version.stdout_lines | default([]) | first | default('unknown') }}
+
+- name: Restrict the T3 Code home directory
+  ansible.builtin.file:
+    path: "{{ ai_tools_home }}/.t3"
+    state: directory
+    owner: "{{ target_user }}"
+    group: "{{ ai_tools_gid }}"
+    mode: "0700"
+  become: true
+  become_user: "{{ target_user }}"
+
+# Only the directory itself is checked; nothing inside ~/.t3/userdata is read.
+- name: Check for the T3 Code user data directory
+  ansible.builtin.stat:
+    path: "{{ ai_tools_home }}/.t3/userdata"
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  become: true
+  become_user: "{{ target_user }}"
+  register: ai_tools_t3_userdata
+
+- name: Restrict the T3 Code user data directory (not recursive)
+  ansible.builtin.file:
+    path: "{{ ai_tools_home }}/.t3/userdata"
+    state: directory
+    mode: "0700"
+  become: true
+  become_user: "{{ target_user }}"
+  when:
+    - ai_tools_t3_userdata.stat.exists
+    - ai_tools_t3_userdata.stat.isdir
+
+# service.env may hold the user's own secrets: --diff must never print it.
+- name: Pin the T3 Code service settings in service.env
+  ansible.builtin.lineinfile:
+    path: "{{ ai_tools_home }}/.t3/service.env"
+    regexp: "^{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
+    create: true
+    owner: "{{ target_user }}"
+    group: "{{ ai_tools_gid }}"
+    mode: "0600"
+  become: true
+  become_user: "{{ target_user }}"
+  diff: false
+  loop: >-
+    {{ [{'key': 'T3CODE_HOST', 'value': t3code_bind_host},
+        {'key': 'T3CODE_PORT', 'value': t3code_port}]
+       + ([{'key': 'T3CODE_TELEMETRY_ENABLED', 'value': 'false'}] if (t3code_disable_telemetry | bool) else []) }}
+  loop_control:
+    label: "{{ item.key }}"
+  notify: restart t3code
+  when: t3code_service_enabled | bool

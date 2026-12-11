@@ -1,0 +1,223 @@
+---
+# Verify the installed Claude Code binary against Anthropic's GPG-signed release
+# manifest, with the signing key fingerprint pinned in this repository (ADR 0001: D3).
+# Runs on every play, so it also covers versions the native auto-updater installed.
+# Any mismatch fails the play; Ansible never deletes the install itself.
+# gpg runs by absolute path so a binary in ~/.local/bin cannot stand in for it.
+# The block writes only to its own temporary directory, so it also runs under --check.
+
+- name: Verify Claude Code {{ ai_tools_claude_version }}
+  become: true
+  become_user: "{{ target_user }}"
+  check_mode: false
+  vars:
+    ai_tools_claude_verify_msg: >-
+      Claude Code {{ ai_tools_claude_version | default('', true) }} failed signature verification;
+      remove ~/.local/bin/claude and ~/.local/share/claude and re-run.
+    ai_tools_claude_download_msg: >-
+      Could not reach {{ claude_code_release_base_url | urlsplit('hostname') }} to download the Claude Code
+      signing key or release manifest, so signature verification was not performed for Claude Code
+      {{ ai_tools_claude_version | default('', true) }}. Check the network connection and re-run the playbook.
+    ai_tools_gpg_primary_fpr_re: '^pub:[^\n]*\nfpr:{9}([0-9A-Fa-f]+):'
+    ai_tools_gpg_goodsig_re: '^\[GNUPG:\] GOODSIG '
+    ai_tools_gpg_validsig_re: '^\[GNUPG:\] VALIDSIG '
+    # Any of these means the signature is bad, or made by an expired or revoked key.
+    ai_tools_gpg_bad_status_re: '^\[GNUPG:\] (BADSIG|ERRSIG|EXPSIG|EXPKEYSIG|REVKEYSIG) '
+    ai_tools_claude_platforms:
+      x86_64: linux-x64
+      aarch64: linux-arm64
+  block:
+    - name: Assert the Claude Code version was read
+      ansible.builtin.assert:
+        that:
+          - ai_tools_claude_version | length > 0
+        fail_msg: "Could not parse a version from 'claude --version': {{ ai_tools_claude_version_out.stdout | default('') }}"
+        quiet: true
+
+    - name: Assert the architecture has a Claude Code release platform
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['architecture'] in ai_tools_claude_platforms
+        fail_msg: "Unsupported architecture for Claude Code verification: {{ ansible_facts['architecture'] }}"
+        quiet: true
+
+    - name: Set the Claude Code release platform
+      ansible.builtin.set_fact:
+        ai_tools_claude_platform: "{{ ai_tools_claude_platforms[ansible_facts['architecture']] }}"
+
+    - name: Create a private directory for the verification
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: "ai-tools-claude-verify."
+      register: ai_tools_claude_verify_tmp
+      changed_when: false
+
+    - name: Set the verification paths
+      ansible.builtin.set_fact:
+        ai_tools_claude_gnupghome: "{{ ai_tools_claude_verify_tmp.path }}/gnupg"
+        ai_tools_claude_manifest: "{{ ai_tools_claude_verify_tmp.path }}/manifest.json"
+
+    - name: Create a throwaway GnuPG home
+      ansible.builtin.file:
+        path: "{{ ai_tools_claude_gnupghome }}"
+        state: directory
+        mode: "0700"
+      changed_when: false
+
+    - name: Download the Claude Code signing key
+      ansible.builtin.get_url:
+        url: "{{ claude_code_signing_key_url }}"
+        dest: "{{ ai_tools_claude_verify_tmp.path }}/claude-code.asc"
+        mode: "0600"
+      register: ai_tools_claude_key_download
+      changed_when: false
+      retries: 3
+      delay: 5
+      until: ai_tools_claude_key_download is succeeded
+
+    - name: Import the Claude Code signing key
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/gpg
+          - --batch
+          - --no-autostart
+          - --import
+          - "{{ ai_tools_claude_verify_tmp.path }}/claude-code.asc"
+      environment: "{{ ai_tools_user_env | combine({'GNUPGHOME': ai_tools_claude_gnupghome}) }}"
+      changed_when: false
+
+    - name: List the imported key fingerprint
+      ansible.builtin.command:
+        argv: [/usr/bin/gpg, --batch, --no-autostart, --with-colons, --fingerprint]
+      environment: "{{ ai_tools_user_env | combine({'GNUPGHOME': ai_tools_claude_gnupghome}) }}"
+      register: ai_tools_claude_key_list
+      changed_when: false
+
+    - name: Assert the signing key matches the pinned fingerprint
+      ansible.builtin.assert:
+        that:
+          - ai_tools_claude_primary_fprs | length > 0
+          - ai_tools_claude_primary_fprs | map('upper') | unique | list == [claude_code_signing_key_fingerprint | upper]
+        fail_msg: >-
+          The downloaded signing key ({{ ai_tools_claude_primary_fprs | join(', ') }}) does not match the
+          pinned fingerprint {{ claude_code_signing_key_fingerprint }}.
+        quiet: true
+      vars:
+        ai_tools_claude_primary_fprs: >-
+          {{ ai_tools_claude_key_list.stdout | regex_findall(ai_tools_gpg_primary_fpr_re, multiline=True) }}
+
+    - name: Download the signed release manifest
+      ansible.builtin.get_url:
+        url: "{{ claude_code_release_base_url }}/{{ ai_tools_claude_version }}/{{ item }}"
+        dest: "{{ ai_tools_claude_verify_tmp.path }}/{{ item }}"
+        mode: "0600"
+      loop:
+        - manifest.json
+        - manifest.json.sig
+      register: ai_tools_claude_manifest_download
+      changed_when: false
+      retries: 3
+      delay: 5
+      until: ai_tools_claude_manifest_download is succeeded
+
+    - name: Check the manifest signature
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/gpg
+          - --batch
+          - --no-autostart
+          - --status-fd
+          - "1"
+          - --verify
+          - "{{ ai_tools_claude_manifest }}.sig"
+          - "{{ ai_tools_claude_manifest }}"
+      environment: "{{ ai_tools_user_env | combine({'GNUPGHOME': ai_tools_claude_gnupghome}) }}"
+      register: ai_tools_claude_gpg_verify
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the manifest has a good signature by the pinned key
+      ansible.builtin.assert:
+        that:
+          - ai_tools_claude_gpg_verify.rc == 0
+          - ai_tools_claude_gpg_verify.stdout_lines | select('match', ai_tools_gpg_goodsig_re) | list | length > 0
+          - ai_tools_claude_gpg_verify.stdout_lines | select('match', ai_tools_gpg_bad_status_re) | list | length == 0
+          - claude_code_signing_key_fingerprint | upper in ai_tools_claude_validsig_fprs
+        fail_msg: >-
+          The release manifest signature is not a good, valid signature by a current (not expired or
+          revoked) key {{ claude_code_signing_key_fingerprint }} (gpg rc={{ ai_tools_claude_gpg_verify.rc }}).
+        quiet: true
+      vars:
+        ai_tools_claude_validsig_fprs: >-
+          {{ ai_tools_claude_gpg_verify.stdout_lines | select('match', ai_tools_gpg_validsig_re)
+             | map('split') | map('last') | map('upper') | list }}
+
+    - name: Read the release manifest
+      ansible.builtin.slurp:
+        src: "{{ ai_tools_claude_manifest }}"
+      register: ai_tools_claude_manifest_raw
+
+    - name: Set the expected Claude Code checksum
+      ansible.builtin.set_fact:
+        ai_tools_claude_expected_sha256: >-
+          {{ ((ai_tools_claude_manifest_raw.content | b64decode | from_json).platforms[ai_tools_claude_platform]
+             | default({})).checksum | default('') }}
+
+    - name: Checksum the installed Claude Code binary
+      ansible.builtin.stat:
+        path: "{{ ai_tools_home }}/.local/share/claude/versions/{{ ai_tools_claude_version }}"
+        get_checksum: true
+        checksum_algorithm: sha256
+      register: ai_tools_claude_binary
+
+    - name: Assert the installed binary matches the signed manifest
+      ansible.builtin.assert:
+        that:
+          - ai_tools_claude_expected_sha256 | length == 64
+          - ai_tools_claude_binary.stat.exists
+          - ai_tools_claude_binary.stat.checksum | default('') == ai_tools_claude_expected_sha256
+        fail_msg: >-
+          The SHA-256 of ~/.local/share/claude/versions/{{ ai_tools_claude_version }}
+          ({{ ai_tools_claude_binary.stat.checksum | default('missing') }}) does not match the signed manifest
+          for {{ ai_tools_claude_platform }} ({{ ai_tools_claude_expected_sha256 | default('missing', true) }}).
+        quiet: true
+
+    # The file that actually runs as 'claude' must be the file that was verified.
+    - name: Checksum the file the claude command runs
+      ansible.builtin.stat:
+        path: "{{ ai_tools_bin_dir }}/claude"
+        follow: true
+        get_checksum: true
+        checksum_algorithm: sha256
+      register: ai_tools_claude_launcher
+
+    - name: Assert the claude command runs the verified binary
+      ansible.builtin.assert:
+        that:
+          - ai_tools_claude_launcher.stat.exists
+          - ai_tools_claude_launcher.stat.checksum | default('') == ai_tools_claude_expected_sha256
+        fail_msg: >-
+          {{ ai_tools_bin_dir }}/claude resolves to a file whose SHA-256
+          ({{ ai_tools_claude_launcher.stat.checksum | default('missing') }}) does not match the verified
+          ~/.local/share/claude/versions/{{ ai_tools_claude_version }} ({{ ai_tools_claude_expected_sha256 }}).
+        quiet: true
+
+  rescue:
+    # A failed download means nothing was verified: fail closed, but do not report tampering.
+    - name: Fail on Claude Code verification failure
+      ansible.builtin.fail:
+        msg: >-
+          {{ ai_tools_claude_download_msg if (ai_tools_claude_download_failed | bool) else ai_tools_claude_verify_msg }}
+          Failed step: {{ ansible_failed_task.name | default('unknown') }}:
+          {{ ansible_failed_result.msg | default('') }}
+      vars:
+        ai_tools_claude_download_failed: >-
+          {{ ansible_failed_task.action | default('') in ['ansible.builtin.get_url', 'get_url'] }}
+
+  always:
+    - name: Remove the verification directory
+      ansible.builtin.file:
+        path: "{{ ai_tools_claude_verify_tmp.path }}"
+        state: absent
+      changed_when: false
+      when: ai_tools_claude_verify_tmp.path is defined

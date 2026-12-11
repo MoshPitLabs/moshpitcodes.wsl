@@ -1,0 +1,196 @@
+---
+# T3 Code systemd user service, started at WSL boot through linger (ADR 0001: D9, D10, D11, D15)
+# The only t3 subcommands Ansible runs are --version, 'service install' and 'service restart'.
+# Remote-access setup, T3 Connect sign-in, pairing, auth and status are left to the user (ADR D13).
+# systemctl and ss run by absolute path so a binary in ~/.local/bin cannot stand in for them.
+
+- name: Defer the T3 Code service until systemd runs
+  when: not (ai_tools_systemd_active | bool)
+  block:
+    - name: Record that the T3 Code service is deferred
+      ansible.builtin.set_fact:
+        ai_tools_t3_service_deferred: true
+        ai_tools_status_t3code_service: "deferred (systemd is not running yet)"
+
+    - name: Display the T3 Code service deferral steps
+      ansible.builtin.debug:
+        msg:
+          - "T3 service deferred: systemd is not running in this WSL distro yet."
+          - "The CLIs and ~/.t3/service.env are in place. To finish:"
+          - "  0. If this run used only --tags ai-tools, first run the full playbook"
+          - "     (or --tags common,ai-tools) so /etc/wsl.conf gets systemd=true."
+          - "  1. Exit all WSL shells."
+          - "  2. In PowerShell, run: wsl --shutdown"
+          - "  3. Reopen WSL."
+          - "  4. Run: ansible-playbook -K playbooks/main.yml --tags ai-tools"
+
+- name: Install and check the T3 Code user service
+  when: ai_tools_systemd_active | bool
+  block:
+    # Linger must come before 't3 service install', which needs it.
+    - name: Enable lingering for the target user
+      ansible.builtin.command:
+        argv: [loginctl, enable-linger, "{{ target_user }}"]
+        creates: "/var/lib/systemd/linger/{{ target_user }}"
+      become: true
+      become_user: root
+      register: ai_tools_linger
+
+    - name: Log the linger change
+      ansible.builtin.lineinfile:
+        path: /var/log/ansible-security-audit.log
+        line: >-
+          {{ ansible_date_time.iso8601 }} | AI_TOOLS_LINGER | user={{ target_user }} | action=ENABLED
+          | ansible_user={{ ansible_user_id }}
+        create: true
+        mode: "0600"
+        owner: root
+        group: root
+      become: true
+      become_user: root
+      when: ai_tools_linger is changed
+
+    - name: Wait for the user session bus
+      ansible.builtin.wait_for:
+        path: "/run/user/{{ ai_tools_uid }}/bus"
+        timeout: 30
+      become: true
+      become_user: "{{ target_user }}"
+
+    - name: Check whether the T3 Code unit is enabled
+      ansible.builtin.command:
+        argv: [/usr/bin/systemctl, --user, is-enabled, t3code.service]
+      environment: "{{ ai_tools_service_env }}"
+      become: true
+      become_user: "{{ target_user }}"
+      register: ai_tools_t3_unit_enabled
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    # T3 owns this unit and repoints it when T3 itself is updated; Ansible does not template it.
+    - name: Install the T3 Code user service
+      ansible.builtin.command:
+        argv: ["{{ ai_tools_bin_dir }}/t3", service, install]
+      environment: "{{ ai_tools_service_env }}"
+      become: true
+      become_user: "{{ target_user }}"
+      timeout: 120
+      register: ai_tools_t3_service_install
+      changed_when: true
+      when: ai_tools_t3_unit_enabled.stdout | trim != 'enabled'
+
+    - name: Log the T3 Code service install
+      ansible.builtin.lineinfile:
+        path: /var/log/ansible-security-audit.log
+        line: >-
+          {{ ansible_date_time.iso8601 }} | T3CODE_SERVICE | user={{ target_user }} | action=INSTALLED
+          | bind={{ t3code_bind_host }}:{{ t3code_port }} | ansible_user={{ ansible_user_id }}
+        create: true
+        mode: "0600"
+        owner: root
+        group: root
+      become: true
+      become_user: root
+      when: ai_tools_t3_service_install is changed
+
+    # Under --check the install above does not run, so only an existing unit can be checked.
+    - name: Decide whether the T3 Code service can be checked
+      ansible.builtin.set_fact:
+        ai_tools_t3_service_checkable: >-
+          {{ (not ansible_check_mode) or (ai_tools_t3_unit_enabled.stdout | trim == 'enabled') }}
+
+    - name: Check the T3 Code service and its unit file
+      when: ai_tools_t3_service_checkable | bool
+      block:
+        # The attempts cap ends the wait without failing, so the assert below reports the state.
+        - name: Check that the T3 Code service is active
+          ansible.builtin.command:
+            argv: [/usr/bin/systemctl, --user, is-active, t3code.service]
+          environment: "{{ ai_tools_service_env }}"
+          become: true
+          become_user: "{{ target_user }}"
+          register: ai_tools_t3_active
+          changed_when: false
+          failed_when: false
+          check_mode: false
+          retries: 5
+          delay: 3
+          until: >-
+            (ai_tools_t3_active.stdout | trim == 'active')
+            or (ai_tools_t3_active.attempts | default(0) | int >= 5)
+
+        - name: Assert the T3 Code service is active
+          ansible.builtin.assert:
+            that:
+              - ai_tools_t3_active.stdout | trim == 'active'
+            fail_msg: >-
+              t3code.service is '{{ ai_tools_t3_active.stdout | trim }}', not active.
+              Check it with: systemctl --user status t3code; t3 service status
+            quiet: true
+
+        - name: Check the T3 Code unit file
+          ansible.builtin.stat:
+            path: "{{ ai_tools_home }}/.config/systemd/user/t3code.service"
+            follow: true
+            get_checksum: false
+          become: true
+          become_user: "{{ target_user }}"
+          register: ai_tools_t3_unit_file
+
+        - name: Assert the T3 Code unit file is owned by the user and not writable by others
+          ansible.builtin.assert:
+            that:
+              - ai_tools_t3_unit_file.stat.exists
+              - ai_tools_t3_unit_file.stat.pw_name == target_user
+              - not ai_tools_t3_unit_file.stat.wgrp
+              - not ai_tools_t3_unit_file.stat.woth
+            fail_msg: >-
+              ~/.config/systemd/user/t3code.service must exist, be owned by {{ target_user }} and not be
+              group- or world-writable.
+            quiet: true
+
+- name: Check the T3 Code listener and record the service state
+  when:
+    - ai_tools_systemd_active | bool
+    - ai_tools_t3_service_checkable | default(true) | bool
+  block:
+    # A service.env change restarts the service first, so the check sees the pinned bind address.
+    - name: Apply pending T3 Code restarts
+      ansible.builtin.meta: flush_handlers
+
+    - name: List listeners on the T3 Code port
+      ansible.builtin.command:
+        argv: [/usr/bin/ss, -ltnH, "sport = :{{ t3code_port }}"]
+      become: true
+      become_user: "{{ target_user }}"
+      register: ai_tools_t3_listeners
+      changed_when: false
+      check_mode: false
+      retries: 20
+      delay: 3
+      until: ai_tools_t3_listeners.stdout_lines | length > 0
+
+    - name: Assert T3 Code listens on loopback only
+      ansible.builtin.assert:
+        that:
+          - ai_tools_t3_listen_addrs | length > 0
+          - >-
+            (t3code_allow_non_loopback | bool)
+            or (ai_tools_t3_listen_addrs | reject('in', ai_tools_t3_loopback_addrs) | list | length == 0)
+        fail_msg: >-
+          T3 Code listens on {{ ai_tools_t3_listen_addrs | join(', ') }}. Only 127.0.0.1:{{ t3code_port }}
+          and [::1]:{{ t3code_port }} are allowed. Check T3CODE_HOST in ~/.t3/service.env, then run
+          't3 service restart'.
+        quiet: true
+      vars:
+        ai_tools_t3_listen_addrs: >-
+          {{ ai_tools_t3_listeners.stdout_lines | map('split') | map(attribute=3) | list }}
+        ai_tools_t3_loopback_addrs:
+          - "127.0.0.1:{{ t3code_port }}"
+          - "[::1]:{{ t3code_port }}"
+
+    - name: Record that the T3 Code service is active
+      ansible.builtin.set_fact:
+        ai_tools_t3_service_deferred: false
+        ai_tools_status_t3code_service: "active, listening on {{ t3code_bind_host }}:{{ t3code_port }}"

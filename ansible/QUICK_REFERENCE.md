@@ -18,7 +18,8 @@ ansible-playbook -K --tags "ssh" playbooks/main.yml          # SSH keys only
 ansible-playbook -K --tags "gpg" playbooks/main.yml          # GPG keys only
 ansible-playbook -K --tags "development" playbooks/main.yml  # Development tools only
 ansible-playbook -K --tags "docker" playbooks/main.yml       # Docker only
-ansible-playbook -K --tags "ai-tools" playbooks/main.yml     # AI/ML tools only
+ansible-playbook -K --tags "ai-tools" playbooks/main.yml     # AI CLIs and the T3 Code service only
+ansible-playbook -K --tags "t3code" playbooks/main.yml       # One AI tool: claude, codex, antigravity, t3code, opencode
 
 # Run multiple tags
 ansible-playbook -K --tags "ssh,gpg" playbooks/main.yml
@@ -126,6 +127,35 @@ docker ps
 docker images
 ```
 
+### AI Tools and T3 Code
+
+All AI CLIs live in `~/.local/bin` and belong to your user. After the playbook runs, work through the
+user checklist in [roles/ai-tools/README.md](roles/ai-tools/README.md#user-checklist-after-the-playbook-runs).
+
+```bash
+# If the run printed "T3 service deferred": in PowerShell run `wsl --shutdown`, reopen WSL, then:
+ansible-playbook -K playbooks/main.yml --tags ai-tools
+# (If the first run used only --tags ai-tools, run the full playbook or --tags common,ai-tools
+#  before the restart, so /etc/wsl.conf gets systemd=true.)
+
+# T3 Code service status (must be active, and listen only on 127.0.0.1:3773)
+systemctl --user status t3code
+t3 service status
+ss -ltn | grep 3773
+
+# Sign in yourself; Ansible never does this
+claude            # then /login
+codex login
+agy               # browser sign-in
+
+# T3 Connect: never add --lan or --yes
+t3 up --connect --no-lan
+
+# Updates
+claude doctor     # Claude Code auto-update status
+t3 update         # then t3 service restart if prompted
+```
+
 ## Verification
 
 ```bash
@@ -170,10 +200,10 @@ Tags correspond to roles in the main playbook:
 - `gpg` - GPG key copying and configuration
 - `development` - Development tools and programming languages
 - `docker` - Docker and Docker Compose
-- `ai-tools` - AI/ML tools and frameworks
+- `ai-tools` - AI CLIs (Claude Code, Codex, Antigravity, T3 Code, Opencode) and the T3 Code service
 - `cleanup` - Cleanup tasks (apt autoclean/autoremove)
 
-**Granular Tags:** Additional tags are available for specific components: `python`, `nodejs`, `golang`, `rust`, `ruby`, `doppler`, `nix`, `git`, `shell`, `packages`, `security`, `performance`, `kubectl`, `terraform`, `talosctl`, `claude`, `gemini`, `opencode`. Use `ansible-playbook --list-tags playbooks/main.yml` to see all available tags.
+**Granular Tags:** Additional tags are available for specific components: `python`, `nodejs`, `golang`, `rust`, `ruby`, `doppler`, `nix`, `git`, `shell`, `packages`, `security`, `performance`, `claude`, `codex`, `antigravity`, `t3code`, `opencode`. Use `ansible-playbook --list-tags playbooks/main.yml` to see all available tags.
 
 ## Troubleshooting
 

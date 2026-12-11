@@ -1,0 +1,45 @@
+---
+# Antigravity CLI (agy): official installer as target_user (ADR 0001: D5)
+# The CLI updates itself in the background; the installer has no version pin (residual risk R2).
+
+- name: Check for the Antigravity CLI in the user bin directory
+  ansible.builtin.stat:
+    path: "{{ ai_tools_bin_dir }}/agy"
+  become: true
+  become_user: "{{ target_user }}"
+  register: ai_tools_agy_bin
+
+- name: Install the Antigravity CLI
+  ansible.builtin.include_tasks: install_script.yml
+  vars:
+    ai_tools_installer_tool: antigravity
+    ai_tools_installer_url: "{{ antigravity_cli_installer_url }}"
+    ai_tools_installer_sha256: "{{ antigravity_cli_installer_sha256 }}"
+    ai_tools_installer_interpreter: bash
+    ai_tools_installer_args: ["--dir", "{{ ai_tools_bin_dir }}"]
+    ai_tools_installer_env: {}
+  when: not ai_tools_agy_bin.stat.exists
+
+# The version flag is not documented, so this check reports but does not gate.
+- name: Read the Antigravity CLI version
+  ansible.builtin.command:
+    argv: ["{{ ai_tools_bin_dir }}/agy", "--version"]
+  environment: "{{ ai_tools_user_env }}"
+  become: true
+  become_user: "{{ target_user }}"
+  register: ai_tools_agy_version
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Display the Antigravity CLI version
+  ansible.builtin.debug:
+    msg: >-
+      Antigravity CLI: {{ ai_tools_agy_version.stdout_lines | first | default('no version output') }}
+      (rc={{ ai_tools_agy_version.rc | default('n/a') }})
+
+- name: Set the Antigravity CLI status
+  ansible.builtin.set_fact:
+    ai_tools_status_antigravity: >-
+      {{ 'present' if ai_tools_agy_bin.stat.exists else 'installed' }},
+      {{ ai_tools_agy_version.stdout_lines | first | default('version unknown') }}

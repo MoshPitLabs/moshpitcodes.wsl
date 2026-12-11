@@ -60,7 +60,7 @@ install_nix: true
 # Install GitHub CLI (gh)
 install_gh_cli: true
 
-# Install AI-powered CLI tools (Gemini, Claude Code, Opencode)
+# Install AI-powered CLI tools (Claude Code, Codex, Antigravity, T3 Code, Opencode)
 install_ai_tools: true
 
 # ============================================================================
@@ -88,13 +88,37 @@ docker_compose_version: "2.40.3"
 # AI Tools Configuration
 # ============================================================================
 
+# All AI tools install as target_user into ~/.local/bin with the vendor's official
+# installer; nothing runs as root. Design: docs/adr/0001-ai-clis-and-t3code-service.md
+# After the first run, work through the user checklist in roles/ai-tools/README.md.
+
 # Individual AI tool toggles (if install_ai_tools is true)
-install_gemini_cli: false
-install_claude_code: false
+install_claude_code: true
+install_codex: true
+install_antigravity_cli: true
+install_t3code: true
 install_opencode: false
 
-# Gemini CLI version (latest, preview, or nightly)
-gemini_cli_version: "latest"
+# Claude Code release channel: stable, latest, or an exact X.Y.Z
+# (also the native auto-update channel)
+claude_code_channel: "stable"
+
+# Codex version: latest, or an exact X.Y.Z to pin
+codex_version: "latest"
+
+# T3 Code release channel: stable or nightly
+t3code_channel: "stable"
+
+# Run T3 Code as a systemd user service that starts at WSL boot (lingering).
+# Needs install_t3code: true and wsl_enable_systemd: true. Remote access is
+# T3 Connect, which you sign in to by hand: t3 up --connect --no-lan
+t3code_service_enabled: true
+
+# T3 Code bind address. Keep it on loopback: T3 Connect needs no inbound port.
+t3code_bind_host: "127.0.0.1"
+
+# Set T3CODE_TELEMETRY_ENABLED=false in ~/.t3/service.env
+t3code_disable_telemetry: false
 
 # Opencode installation method: script (recommended) or npm
 opencode_install_method: "script"
@@ -249,8 +273,10 @@ environment_variables:
 # ============================================================================
 
 # Enable systemd in WSL (requires WSL 0.67.6+)
-# This requires Windows 11 or Windows 10 with recent updates
-wsl_enable_systemd: false
+# This requires Windows 11 or Windows 10 with recent updates.
+# Needed by the T3 Code user service (t3code_service_enabled). After the first
+# run, run `wsl --shutdown` in PowerShell, reopen WSL and re-run the playbook.
+wsl_enable_systemd: true
 
 # Windows interop (allows running .exe files from WSL)
 wsl_windows_interop: true

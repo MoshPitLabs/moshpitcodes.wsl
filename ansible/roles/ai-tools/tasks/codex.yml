@@ -1,0 +1,73 @@
+---
+# Codex: standalone installer as target_user, not npm (ADR 0001: D4, D8)
+
+- name: Remove the legacy root npm Codex
+  ansible.builtin.include_tasks: npm_root_remove.yml
+  vars:
+    ai_tools_npm_root_package: "@openai/codex"
+  when:
+    - codex_remove_npm_global | bool
+    - ai_tools_npm_present | bool
+
+- name: Check for Codex in the user bin directory
+  ansible.builtin.stat:
+    path: "{{ ai_tools_bin_dir }}/codex"
+  become: true
+  become_user: "{{ target_user }}"
+  register: ai_tools_codex_bin
+
+- name: Read the installed Codex version
+  ansible.builtin.command:
+    argv: ["{{ ai_tools_bin_dir }}/codex", "--version"]
+  environment: "{{ ai_tools_user_env }}"
+  become: true
+  become_user: "{{ target_user }}"
+  register: ai_tools_codex_version_before
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: ai_tools_codex_bin.stat.exists
+
+- name: Set the installed Codex version fact
+  ansible.builtin.set_fact:
+    ai_tools_codex_installed_version: >-
+      {{ (ai_tools_codex_version_before.stdout | default(''))
+         | regex_search('\d+\.\d+\.\d+') | default('', true) }}
+
+# Install when missing; re-run with the pin when a pinned version differs; otherwise skip.
+- name: Decide whether to run the Codex installer
+  ansible.builtin.set_fact:
+    ai_tools_codex_needs_install: >-
+      {{ (not ai_tools_codex_bin.stat.exists)
+         or (codex_version != 'latest' and ai_tools_codex_installed_version != codex_version) }}
+
+- name: Install Codex with the standalone installer
+  ansible.builtin.include_tasks: install_script.yml
+  vars:
+    ai_tools_installer_tool: codex
+    ai_tools_installer_url: "{{ codex_installer_url }}"
+    ai_tools_installer_sha256: "{{ codex_installer_sha256 }}"
+    ai_tools_installer_interpreter: sh
+    ai_tools_installer_args: []
+    ai_tools_installer_env:
+      CODEX_NON_INTERACTIVE: "1"
+      CODEX_INSTALL_DIR: "{{ ai_tools_bin_dir }}"
+      CODEX_RELEASE: "{{ codex_version }}"
+  when: ai_tools_codex_needs_install | bool
+
+- name: Verify the Codex installation
+  ansible.builtin.command:
+    argv: ["{{ ai_tools_bin_dir }}/codex", "--version"]
+  environment: "{{ ai_tools_user_env }}"
+  become: true
+  become_user: "{{ target_user }}"
+  register: ai_tools_codex_version
+  changed_when: false
+  check_mode: false
+  when: ai_tools_codex_bin.stat.exists or not ansible_check_mode
+
+- name: Set the Codex status
+  ansible.builtin.set_fact:
+    ai_tools_status_codex: >-
+      {{ 'installed' if (ai_tools_codex_needs_install | bool) else 'present' }},
+      {{ ai_tools_codex_version.stdout_lines | default([]) | first | default('unknown') }}

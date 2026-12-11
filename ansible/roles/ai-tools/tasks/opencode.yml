@@ -1,0 +1,83 @@
+---
+# Opencode: install script (D2 pattern) or npm with a user prefix, as target_user (ADR 0001: D8)
+
+- name: Set the Opencode binary path
+  ansible.builtin.set_fact:
+    ai_tools_opencode_path: >-
+      {{ (ai_tools_home ~ '/.opencode/bin/opencode')
+         if opencode_install_method == 'script' else (ai_tools_bin_dir ~ '/opencode') }}
+
+- name: Check for Opencode
+  ansible.builtin.stat:
+    path: "{{ ai_tools_opencode_path }}"
+  become: true
+  become_user: "{{ target_user }}"
+  register: ai_tools_opencode_bin
+
+# Method 1: npm, user prefix ~/.local (binary in ~/.local/bin)
+- name: Install Opencode into the user npm prefix
+  community.general.npm:
+    name: "{{ opencode_package }}"
+    version: "{{ opencode_version }}"
+    global: true
+    state: "{{ 'latest' if opencode_version == 'latest' else 'present' }}"
+  environment: "{{ ai_tools_user_env | combine({'NPM_CONFIG_PREFIX': ai_tools_home ~ '/.local'}) }}"
+  become: true
+  become_user: "{{ target_user }}"
+  when:
+    - opencode_install_method == "npm"
+    - not ai_tools_opencode_bin.stat.exists
+
+# Method 2: official install script (installs to ~/.opencode/bin)
+- name: Install Opencode with the install script
+  ansible.builtin.include_tasks: install_script.yml
+  vars:
+    ai_tools_installer_tool: opencode
+    ai_tools_installer_url: "{{ opencode_install_script }}"
+    ai_tools_installer_sha256: "{{ opencode_installer_sha256 }}"
+    ai_tools_installer_interpreter: bash
+    ai_tools_installer_args: []
+    ai_tools_installer_env: {}
+  when:
+    - opencode_install_method == "script"
+    - not ai_tools_opencode_bin.stat.exists
+
+- name: Read the Opencode version
+  ansible.builtin.command:
+    argv: ["{{ ai_tools_opencode_path }}", "--version"]
+  environment: "{{ ai_tools_user_env }}"
+  become: true
+  become_user: "{{ target_user }}"
+  register: ai_tools_opencode_version
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Display the Opencode version
+  ansible.builtin.debug:
+    msg: >-
+      Opencode at {{ ai_tools_opencode_path }}:
+      {{ ai_tools_opencode_version.stdout_lines | first | default('no version output') }}
+
+- name: Set the Opencode status
+  ansible.builtin.set_fact:
+    ai_tools_status_opencode: >-
+      {{ 'present' if ai_tools_opencode_bin.stat.exists else 'installed' }},
+      {{ ai_tools_opencode_version.stdout_lines | first | default('version unknown') }}
+
+- name: Add Opencode information to .bashrc
+  ansible.builtin.blockinfile:
+    path: "{{ ai_tools_home }}/.bashrc"
+    marker: "# {mark} ANSIBLE MANAGED OPENCODE INFO"
+    block: |
+      # Opencode - AI-powered coding assistant
+      # The install script has already added ~/.opencode/bin to PATH
+      # Run 'opencode' to start the CLI
+      # Documentation: https://opencode.ai/docs
+    create: true
+    owner: "{{ target_user }}"
+    group: "{{ ai_tools_gid }}"
+    mode: "0644"
+  become: true
+  become_user: "{{ target_user }}"
+  when: opencode_install_method == "script"

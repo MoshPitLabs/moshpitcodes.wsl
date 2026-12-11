@@ -1,21 +1,70 @@
 ---
 # AI Tools role - default variables
+#
+# Design: docs/adr/0001-ai-clis-and-t3code-service.md
+# Every tool installs as target_user into ai_tools_bin_dir. The new tools and the
+# network-facing T3 Code service default to off here (deny by default);
+# vars/user_environment.yml carries the user's choices.
 
-# Gemini CLI Configuration
-install_gemini_cli: true
-gemini_cli_package: "@google/gemini-cli"
-gemini_cli_version: "latest"  # Options: latest, preview, nightly
+# ============================================
+# Install locations
+# ============================================
+ai_tools_home: "/home/{{ target_user }}"
+ai_tools_bin_dir: "{{ ai_tools_home }}/.local/bin"
 
-# Claude Code Configuration
+# ============================================
+# Claude Code (native installer)
+# ============================================
 install_claude_code: true
-claude_code_package: "@anthropic-ai/claude-code"
+claude_code_channel: "stable"  # stable, latest or X.Y.Z (also the auto-update channel)
+claude_code_installer_url: "https://claude.ai/install.sh"
+claude_code_installer_sha256: ""  # Optional SHA-256 pin of the installer script
+claude_code_verify_signature: true  # Check the installed binary against the GPG-signed release manifest
+claude_code_signing_key_url: "https://downloads.claude.ai/keys/claude-code.asc"
+claude_code_signing_key_fingerprint: "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
+claude_code_release_base_url: "https://downloads.claude.ai/claude-code-releases"
+claude_code_remove_npm_global: true  # Remove the legacy root npm global copy first
+claude_code_package: "@anthropic-ai/claude-code"  # Legacy npm package name, used only for removal
 
-# Opencode Configuration
+# ============================================
+# Codex (standalone installer)
+# ============================================
+install_codex: false
+codex_version: "latest"  # latest or X.Y.Z
+codex_installer_url: "https://chatgpt.com/codex/install.sh"
+codex_installer_sha256: ""
+codex_remove_npm_global: true  # Remove a legacy root npm global @openai/codex first
+
+# ============================================
+# Antigravity CLI (agy)
+# ============================================
+install_antigravity_cli: false
+antigravity_cli_installer_url: "https://antigravity.google/cli/install.sh"
+antigravity_cli_installer_sha256: ""
+
+# ============================================
+# T3 Code (t3) and its systemd user service
+# ============================================
+install_t3code: false
+t3code_installer_url: "https://t3.codes/install.sh"
+t3code_installer_sha256: ""
+t3code_channel: "stable"  # stable or nightly
+t3code_version: ""  # Exact version, used at install time only
+t3code_service_enabled: false  # Needs install_t3code and wsl_enable_systemd
+t3code_bind_host: "127.0.0.1"  # Loopback only: 127.0.0.1, ::1 or localhost
+t3code_port: 3773
+t3code_allow_non_loopback: false  # Explicit, deliberate opt-out only
+t3code_disable_telemetry: false
+
+# ============================================
+# Opencode
+# ============================================
 install_opencode: true
 opencode_install_script: "https://opencode.ai/install"
+opencode_installer_sha256: ""  # Optional SHA-256 pin of the install script (script method)
 opencode_package: "opencode-ai"
 opencode_version: "latest"
 
 # Installation method for Opencode
-# Options: script (installs to ~/.opencode/bin), npm (global npm install)
+# Options: script (installs to ~/.opencode/bin), npm (user prefix, installs to ~/.local/bin)
 opencode_install_method: "script"
