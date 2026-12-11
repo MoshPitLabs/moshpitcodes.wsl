@@ -9,4 +9,5 @@ docker_daemon_config:
     max-size: "10m"
     max-file: "3"
 
+# Not used by the docker role yet: Compose comes from the docker-compose-plugin apt package
 docker_compose_version: "2.40.3"

@@ -16,9 +16,10 @@ ansible-playbook --check playbooks/main.yml
 # Run specific roles only
 ansible-playbook -K --tags "ssh" playbooks/main.yml          # SSH keys only
 ansible-playbook -K --tags "gpg" playbooks/main.yml          # GPG keys only
-ansible-playbook -K --tags "kubernetes" playbooks/main.yml   # Kubernetes tools only
+ansible-playbook -K --tags "development" playbooks/main.yml  # Development tools only
 ansible-playbook -K --tags "docker" playbooks/main.yml       # Docker only
-ansible-playbook -K --tags "ai-tools" playbooks/main.yml     # AI/ML tools only
+ansible-playbook -K --tags "ai-tools" playbooks/main.yml     # AI CLIs and the T3 Code service only
+ansible-playbook -K --tags "t3code" playbooks/main.yml       # One AI tool (claude, codex, antigravity, t3code, opencode)
 
 # Run multiple tags
 ansible-playbook -K --tags "ssh,gpg" playbooks/main.yml
@@ -26,7 +27,8 @@ ansible-playbook -K --tags "ssh,gpg" playbooks/main.yml
 
 ## Configuration
 
-Edit: `~/development/moshpitcodes.wsl/ansible/vars/user_environment.yml`
+Edit: `~/development/moshpitcodes.wsl/ansible/vars/user_environment.yml` (copy it from
+`vars/user_environment.yml.template` first, and copy `ansible.cfg.template` to `ansible.cfg`; both are gitignored)
 
 ### Key Settings
 
@@ -40,25 +42,32 @@ ssh_keys_source: "/mnt/f/path/to/.ssh"
 # GPG Keys
 copy_gpg_keys: true
 gpg_keys_source: "/mnt/f/path/to/.gnupg"
+gpg_keys_refresh: true   # re-sync on every run; false copies only while ~/.gnupg has no keyring
 gpg_enable_ssh_support: false
 
 # Development Tools
 install_development_tools: true
 install_nodejs: true
+install_python: true
 install_golang: true
 install_rust: true
-install_docker: true
+install_ruby: false
 install_doppler: true
-install_nix: false
-nodejs_version: "24.11.1"
-golang_version: "1.25.4"
-docker_compose_version: "2.40.3"
+install_nix: true
+install_gh_cli: true
+install_docker: true
+nodejs_version: "26.15.0"         # pinned as nodejs=26.15.0-<nodejs_package_suffix>, then held
+nodejs_package_suffix: "1nodesource1"
+golang_version: "1.27.5"          # tarball checked against Google's published SHA-256
+golang_sha256: ""                 # optional explicit hash instead
+nix_version: "2.36.0"             # installer fetched from releases.nixos.org and checked against install.sha256
+docker_compose_version: "2.40.3"  # not used by the docker role: Compose comes from docker-compose-plugin
 
-# Kubernetes Tools
-install_kubernetes_tools: true
-terraform_version: "1.13.5"
-kubectl_version: "1.32.0"
-talosctl_version: "1.9.2"
+# AI Tools (install_opencode is false in the template)
+install_ai_tools: true
+
+# WSL (systemd is on by default; run `wsl --shutdown` and re-run the playbook after the first run)
+wsl_enable_systemd: true
 ```
 
 ## Quick Commands
@@ -87,21 +96,6 @@ git commit -S -m "Signed commit"
 
 # Verify GPG setup
 echo "test" | gpg --clearsign
-```
-
-### Kubernetes Tools
-
-```bash
-# Check versions
-kubectl version --client
-talosctl version --client
-terraform version
-
-# Use kubectl alias
-k get pods
-
-# Get kubectl completions
-kubectl get <TAB><TAB>
 ```
 
 ### Doppler
@@ -139,7 +133,7 @@ nix --version
 ### Docker
 
 ```bash
-# Start Docker
+# Start Docker (with systemd running it starts automatically)
 sudo service docker start
 
 # Run without sudo (after playbook)
@@ -147,10 +141,41 @@ docker ps
 docker images
 ```
 
+### AI Tools and T3 Code
+
+Claude Code, Codex, Antigravity CLI and T3 Code live in `~/.local/bin` and belong to your user (Opencode, off in
+the template, installs to `~/.opencode/bin` with its script method). After the playbook runs, work through the
+user checklist in [roles/ai-tools/README.md](roles/ai-tools/README.md#user-checklist-after-the-playbook-runs).
+
+```bash
+# If the run printed "T3 service deferred": in PowerShell run `wsl --shutdown`, reopen WSL, then:
+ansible-playbook -K playbooks/main.yml --tags ai-tools
+# (If the first run used only --tags ai-tools, run the full playbook or --tags common,ai-tools
+#  before the restart, so /etc/wsl.conf gets systemd=true.)
+
+# T3 Code service status (must be active, and listen only on 127.0.0.1:3773)
+systemctl --user status t3code
+t3 service status
+ss -ltn | grep 3773
+
+# Sign in yourself; Ansible never does this
+claude            # then /login
+codex login
+agy               # browser sign-in
+
+# T3 Connect: never add --lan or --yes
+t3 up --connect --no-lan
+
+# Updates
+claude doctor     # Claude Code auto-update status
+t3 update         # then t3 service restart if prompted
+```
+
 ## Verification
 
 ```bash
-# Run verification script
+# Run verification script (needs ansible.cfg and vars/user_environment.yml; it checks that the ai-tools role
+# exists, looks for the AI CLIs, nix and gh as warnings, and checks the t3code user service when systemd runs)
 cd ~/development/moshpitcodes.wsl/ansible
 ./verify-setup.sh
 
@@ -177,8 +202,6 @@ ssh-add -l
 gpg --list-secret-keys
 
 # Verify tools
-kubectl version --client
-terraform version
 doppler --version
 nix --version
 ```
@@ -192,12 +215,14 @@ Tags correspond to roles in the main playbook:
 - `ssh` - SSH key copying and agent setup
 - `gpg` - GPG key copying and configuration
 - `development` - Development tools and programming languages
-- `kubernetes` - Kubernetes tools (kubectl, terraform, talosctl)
 - `docker` - Docker and Docker Compose
-- `ai-tools` - AI/ML tools and frameworks
+- `ai-tools` - AI CLIs (Claude Code, Codex, Antigravity, T3 Code, Opencode) and the T3 Code service
 - `cleanup` - Cleanup tasks (apt autoclean/autoremove)
 
-**Granular Tags:** Additional tags are available for specific components: `python`, `nodejs`, `golang`, `rust`, `ruby`, `doppler`, `nix`, `git`, `shell`, `packages`, `security`, `performance`, `kubectl`, `terraform`, `talosctl`, `claude`, `gemini`, `opencode`. Use `ansible-playbook --list-tags playbooks/main.yml` to see all available tags.
+**Granular Tags:** Additional tags are available for specific components: `update`, `packages`, `git`, `shell`,
+`security`, `performance`, `wsl`, `python`, `nodejs`, `golang`, `rust`, `ruby`, `doppler`, `nix`, `gh`, `claude`,
+`codex`, `antigravity`, `t3code`, `opencode`. Use `ansible-playbook --list-tags playbooks/main.yml` to see all
+available tags.
 
 ## Troubleshooting
 

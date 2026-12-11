@@ -46,6 +46,18 @@ desktop.ini
 *.key
 secrets.yml
 vault-password.txt
+.env
+.env.*
+!.env.example
+*.asc
+*.gpg
+*.p12
+*.pfx
+*.kdbx
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*
 
 # Logs
 *.log

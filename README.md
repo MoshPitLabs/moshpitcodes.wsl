@@ -1,8 +1,8 @@
 <!-- DO NOT TOUCH THIS SECTION#1: START -->
 <h1 align="center">
-   <img src="./.github/assets/logo/wsl2-devenv-logo.svg" alt="WSL2 DevEnv Logo" width="200px" />
+   <img src="./.github/assets/logo/wsl2-devenv-logo.svg" alt="moshpitcodes.wsl Logo" width="200px" />
    <br>
-      WSL2 DevEnv | Complete WSL2 Development Environment Automation
+      moshpitcodes.wsl | Complete WSL2 Development Environment Automation
    <br>
       <img src="./.github/assets/pallet/pallet-0.png" alt="Project Banner" width="800px" /> <br>
 
@@ -60,8 +60,7 @@
 
 Complete automation solution for installing and configuring WSL2 (Windows Subsystem for Linux) on Windows 11
 with a comprehensive Ubuntu development environment managed by Ansible. This two-phase approach automates
-everything from WSL2 installation to a fully configured development workspace with Docker, Kubernetes tools,
-AI tools, and more.
+everything from WSL2 installation to a fully configured development workspace with Docker, AI tools, and more.
 
 > **Note:** Throughout this documentation, `~/development/moshpitcodes.wsl` is used as an example path.
 > You can clone the repository to any location you prefer - just adjust the paths accordingly.
@@ -72,7 +71,7 @@ AI tools, and more.
 
 - [powershell/](powershell/) - PowerShell scripts for WSL2 installation and configuration on Windows
 - [ansible/](ansible/) - Ansible playbooks and roles for Ubuntu environment configuration
-- [ansible/roles/](ansible/roles/) - Modular roles for common, development, docker, kubernetes, and AI tools
+- [ansible/roles/](ansible/roles/) - Modular roles: common, ssh-keys, gpg-keys, development, docker, and ai-tools
 - [ansible/vars/](ansible/vars/) - User configuration and environment variables
 - [QUICK_START.md](QUICK_START.md) - Quick start guide for immediate setup
 - [ansible/QUICK_REFERENCE.md](ansible/QUICK_REFERENCE.md) - Command reference guide
@@ -85,12 +84,11 @@ AI tools, and more.
 | --------------------------- | :---------------------------------------------------------------------------------- |
 | **PowerShell Scripts** | Automated WSL2 installation, configuration, and .wslconfig management |
 | **Ansible Bootstrap** | Automated Ansible installation and initial setup in WSL |
-| **Common Role** | System packages, utilities, security updates, and base configuration |
-| **SSH/GPG Keys** | Secure key management with automatic copying and permissions |
-| **Development Tools** | Node.js, Go, Python, Rust, Ruby with version management |
-| **Kubernetes Tools** | kubectl, terraform, talosctl for container orchestration |
-| **Docker Setup** | Docker and Docker Compose with proper permissions |
-| **AI Tools** | Claude Code, Gemini CLI, and Opencode for AI-assisted development |
+| **Common Role** | System packages, git config, bash aliases, optional unattended security updates, and systemd in `/etc/wsl.conf` |
+| **SSH/GPG Keys** | Key copying with strict permissions, plus ssh-agent auto-start and key loading |
+| **Development Tools** | Python tools, Node.js, Go, Rust, Ruby (off by default), Doppler CLI, Nix, and GitHub CLI |
+| **Docker Setup** | Docker Engine, containerd, Buildx, the Compose plugin, and docker group membership |
+| **AI Tools** | Claude Code, Codex, Antigravity CLI and T3 Code (loopback-only user service), installed as the user; optional Opencode |
 
 <br/>
 
@@ -104,7 +102,8 @@ AI tools, and more.
 
 > [!WARNING]
 > You **must** examine the configuration details and adjust them according to your specific requirements
-> before proceeding. Review [vars/user_environment.yml](ansible/vars/user_environment.yml) carefully.
+> before proceeding. Review [vars/user_environment.yml.template](ansible/vars/user_environment.yml.template)
+> carefully; you copy it to `vars/user_environment.yml` (gitignored) in Phase 2.
 
 <br/>
 
@@ -116,9 +115,12 @@ Before starting, ensure you have:
 > This was tested with the following parameters:
 >
 > - Windows 11 (22H2 or later recommended)
-> - PowerShell 7.5 or higher
+> - PowerShell 7.5 or higher (see the note on which PowerShell runs what, below)
 > - Administrator privileges on Windows
-> - At least 8GB RAM and 4 CPU cores for optimal WSL2 performance
+> - More than 8GB RAM (for example 16GB) and at least 6 CPU cores for the defaults (8GB, 6 CPUs). Smaller hosts
+>   pass smaller `-Memory`/`-Processors` values to `02-Configure-WSL2.ps1`, for example `-Memory "6GB"
+>   -Processors 4`; the script reports an error and asks before continuing if you request more than the host has
+> - WSL 0.67.6 or later, which systemd needs (the playbook enables systemd by default)
 > - Internet connection for package downloads
 
 **Verify your system:**
@@ -130,6 +132,17 @@ winver
 # Check PowerShell version
 $PSVersionTable.PSVersion
 ```
+
+**Which PowerShell runs what:** start both scripts from PowerShell 7 (`pwsh`) as Administrator.
+`02-Configure-WSL2.ps1` uses `ErrorMessage` in its `[ValidatePattern]` attributes, which needs PowerShell 6 or
+later, so Windows PowerShell 5.1 cannot run it. When `01-Install-WSL2.ps1` has to reboot, it registers the
+Phase 2 continuation in the RunOnce registry key with `powershell.exe`, so after the reboot Phase 2 runs in
+Windows PowerShell 5.1. The entry is written only after the 30 second countdown has finished, so cancelling
+with Ctrl+C leaves nothing behind. With `-SkipReboot` the entry is written before the script exits, and Phase 2
+starts after your own reboot. The RunOnce entry fires at the next administrator sign-in after the reboot. If no
+reboot is needed, Phase 2 runs in the same session. Only `wsl --install` is fatal: if it fails the script stops with
+a non-zero exit code. A failed `wsl --set-default-version 2` or `wsl --list --verbose` only prints a warning. Phase 2
+checks `wsl --list --quiet` first and skips the install when the distribution is already registered, so a re-run is safe.
 
 <br/>
 
@@ -146,12 +159,17 @@ cd moshpitcodes.wsl
 # Step 1: Install WSL2 and Ubuntu
 .\powershell\01-Install-WSL2.ps1
 
-# System will reboot automatically. After reboot:
+# If Windows features were enabled, the system reboots after a 30 second countdown (Ctrl+C cancels it) and
+# Phase 2 (installing the distribution) continues automatically after the reboot. Without a reboot, Phase 2
+# runs straight away. After Phase 2:
 # - Launch "Ubuntu" from Start Menu
 # - Create your username and password when prompted
 
-# Step 2: Configure WSL2 resources
-.\powershell\02-Configure-WSL2.ps1 -Memory "8GB" -Processors 4
+# Step 2: Configure WSL2 resources (defaults: 8GB RAM, 6 CPUs, 1GB swap)
+.\powershell\02-Configure-WSL2.ps1
+
+# Smaller host? Pass smaller values, for example:
+.\powershell\02-Configure-WSL2.ps1 -Memory "6GB" -Processors 4
 ```
 
 <br/>
@@ -195,15 +213,27 @@ nano vars/user_environment.yml
 ### Bootstrap Ansible
 
 ```bash
-# Install Ansible
+# Install Ansible and its tools (bootstrap.sh does NOT run the playbook)
 ./bootstrap.sh
+source ~/.bashrc  # bootstrap.sh adds ~/.local/bin to PATH
 
-# Run the main playbook to configure your system
+# Run the main playbook to configure your system (-K prompts for your sudo password)
 ansible-playbook -K playbooks/main.yml
 
 # Verify installation
 ./verify-setup.sh
 ```
+
+> [!IMPORTANT]
+> systemd is enabled by default: the vars template sets `wsl_enable_systemd: true`, so the `common` role writes
+> `systemd=true` to the `[boot]` section of `/etc/wsl.conf` on the first run. WSL only starts systemd after a
+> restart. After the first playbook run, exit all WSL shells, run `wsl --shutdown` in PowerShell, reopen WSL and
+> re-run `ansible-playbook -K playbooks/main.yml`. While systemd is not running, the steps that talk to it are
+> ignored (Docker service) or deferred (T3 Code user service); the second run applies them.
+>
+> `nix-daemon` is different: the `development` role enables it only when it installs Nix while systemd is
+> running. If Nix was installed before systemd was on, enable it yourself with
+> `sudo systemctl enable --now nix-daemon`.
 
 <br/>
 
@@ -216,23 +246,54 @@ ansible-playbook -K playbooks/main.yml
 
 ```yaml
 # User Configuration
-target_user: moshpit
-user_email: your.email@example.com
-user_full_name: Your Name
+target_user: YOUR_USERNAME  # Replace with your Linux username
+user_email: YOUR_EMAIL@example.com
+user_full_name: YOUR_FULL_NAME
 user_shell: /bin/bash
 
-# Feature Toggles
+# Feature Toggles (values from the template)
 install_development_tools: true
 install_docker: true
 install_nodejs: true
 install_python: true
 install_golang: true
-install_rust: false
+install_rust: true
 install_ruby: false
-install_kubernetes_tools: true
 install_doppler: true
+install_nix: true
+install_gh_cli: true
 install_ai_tools: true
 ```
+
+</details>
+
+<details>
+<summary>
+<b>AI Tools</b>
+</summary>
+
+```yaml
+# Claude Code, Codex, Antigravity CLI and T3 Code install as target_user into ~/.local/bin.
+# Opencode (off by default) installs to ~/.opencode/bin with its script method.
+# No installer or sign-in command runs as root.
+install_claude_code: true
+install_codex: true
+install_antigravity_cli: true
+install_t3code: true
+install_opencode: false
+
+claude_code_channel: "stable"     # stable, latest or X.Y.Z
+codex_version: "latest"           # latest or X.Y.Z
+t3code_channel: "stable"          # stable or nightly
+t3code_service_enabled: true      # systemd user service, starts at WSL boot
+t3code_bind_host: "127.0.0.1"     # loopback only
+t3code_disable_telemetry: false
+
+# Required by the T3 Code service
+wsl_enable_systemd: true
+```
+
+See [ansible/roles/ai-tools/README.md](ansible/roles/ai-tools/README.md) for every variable.
 
 </details>
 
@@ -243,15 +304,54 @@ install_ai_tools: true
 
 ```yaml
 # Development Tools Versions
-nodejs_version: "24.11.1"
-golang_version: "1.25.4"
-docker_compose_version: "2.40.3"
-
-# Kubernetes Tools Versions
-terraform_version: "1.13.5"
-kubectl_version: "1.32.0"
-talosctl_version: "1.9.2"
+nodejs_version: "26.15.0"         # pinned: apt installs nodejs=26.15.0-1nodesource1; the major version (26) picks the repository
+nodejs_package_suffix: "1nodesource1"  # Debian revision of that NodeSource package
+golang_version: "1.27.5"
+golang_sha256: ""                 # optional: pin the Go tarball hash instead of Google's published .sha256 file
+nix_version: "2.36.0"             # Nix release whose installer is downloaded and checked
+docker_compose_version: "2.40.3"  # not used by the docker role: Compose comes from docker-compose-plugin
 ```
+
+- **Node.js** is installed as the exact NodeSource build `nodejs=<nodejs_version>-<nodejs_package_suffix>` and put
+  on apt hold, so a system upgrade does not move it. To update, change both values to a build listed in the
+  [NodeSource Packages index](https://deb.nodesource.com/node_26.x/dists/nodistro/main/binary-amd64/Packages)
+  and re-run the playbook. The NodeSource setup script (downloaded to a private temporary directory) runs only
+  when `/etc/apt/sources.list.d/nodesource.sources` is missing or does not point at `node_<major>.x`, so a major
+  version bump switches repositories.
+- **Go** is checked against Google's published SHA-256 (the `.sha256` file next to the tarball on
+  `dl.google.com`). Any failure of the Go install (download, checksum, extraction) fails the run. A checksum
+  mismatch can mean a corrupted or tampered download, not only a network problem. Set `golang_sha256` to pin an
+  explicit hash instead.
+- **Nix** installs from `https://releases.nixos.org/nix/nix-<nix_version>/install`, verified against the
+  `install.sha256` published next to it. The installer is saved to a private temporary directory that is removed
+  afterwards. A failed Nix install (including a checksum mismatch, which can mean a corrupted or tampered
+  download) only prints a message and the run continues without Nix.
+
+</details>
+
+<details>
+<summary>
+<b>Environment Variables & Secrets</b>
+</summary>
+
+```yaml
+environment_variables:
+  EDITOR: nvim   # /usr/bin/nvim comes from the neovim package (package name: neovim)
+
+git_config:
+  core:
+    editor: nvim
+```
+
+`environment_variables` are written as `export` lines to `~/.bashrc_env` (owner `target_user`, mode `0600`). The
+task runs with `no_log`, so the values never show up in the Ansible output. `~/.bashrc` only gets a small block
+that sources `~/.bashrc_env` when the file exists. Values are shell-quoted, so `$VAR` and backticks in a value are
+not expanded. A block that an earlier version wrote into `~/.bashrc` is removed on the next run.
+
+**Secrets (API keys, tokens):** never put them in the repository, and do not leave them in a committed vars file.
+Prefer [Doppler](https://www.doppler.com/) (`install_doppler: true`) and fetch them at run time. If a secret must
+live on disk, keep it in `~/.bashrc_env` (mode `0600`), either in `environment_variables` of your own uncommitted
+`vars/user_environment.yml` or added by hand outside the `ANSIBLE MANAGED` block, which re-runs leave alone.
 
 </details>
 
@@ -272,6 +372,7 @@ ssh_keys_source: "/mnt/f/path/to/.ssh"
 # GPG Keys
 copy_gpg_keys: true
 gpg_keys_source: "/mnt/f/path/to/.gnupg"
+gpg_keys_refresh: true   # re-sync on every run; false copies only while ~/.gnupg has no keyring
 gpg_enable_ssh_support: false
 ```
 
@@ -309,20 +410,18 @@ flowchart TD
                 end
 
                 subgraph Roles["Ansible Roles"]
-                    Common["common - base system"]
-                    SSH["ssh-keys - key management"]
-                    GPG["gpg-keys - GPG setup"]
-                    Dev["development - languages & tools"]
-                    Docker["docker - containerization"]
-                    K8s["kubernetes-tools - orchestration"]
-                    AI["ai-tools - AI assistants"]
+                    Common["common - base system<br/>(always runs)"]
+                    SSH["ssh-keys - key management<br/>(copy_ssh_keys)"]
+                    GPG["gpg-keys - GPG setup<br/>(copy_gpg_keys)"]
+                    Dev["development - languages & tools<br/>(install_development_tools)"]
+                    Docker["docker - containerization<br/>(install_docker)"]
+                    AI["ai-tools - AI assistants<br/>(install_ai_tools)"]
 
                     Common --> SSH
                     SSH --> GPG
                     GPG --> Dev
                     Dev --> Docker
-                    Docker --> K8s
-                    K8s --> AI
+                    Docker --> AI
                 end
             end
         end
@@ -343,6 +442,32 @@ flowchart TD
 
 # 📋 **Detailed Usage**
 
+## Ansible Roles
+
+`ansible/playbooks/main.yml` applies these roles in this order:
+
+| Role | Runs when | Tag |
+| --- | --- | --- |
+| `common` | always | `common` |
+| `ssh-keys` | `copy_ssh_keys` (default `false`; `true` in the template) | `ssh` |
+| `gpg-keys` | `copy_gpg_keys` (default `false`; `true` in the template) | `gpg` |
+| `development` | `install_development_tools` (default `true`) | `development` |
+| `docker` | `install_docker` (default `false`; `true` in the template) | `docker` |
+| `ai-tools` | `install_ai_tools` (default `false`; `true` in the template) | `ai-tools` |
+
+### What starts automatically
+
+| Service | Started by | Set up by |
+| --- | --- | --- |
+| `dockerd` (`docker.service`) | systemd | `docker` role |
+| `nix-daemon` | systemd | `development` role, with `install_nix`, only if Nix is installed while systemd is running; otherwise run `sudo systemctl enable --now nix-daemon` |
+| `t3code.service` (user service, lingering) | systemd, at WSL boot | `ai-tools` role, with `t3code_service_enabled` |
+| `ssh-agent` | a `~/.bashrc` block, when a shell starts | `ssh-keys` role, with `ssh_agent_autostart` |
+| `gpg-agent` | started once by the playbook after the keys are copied; not started from `~/.bashrc` | `gpg-keys` role |
+
+The systemd services need `wsl_enable_systemd: true` (the template default) and a WSL restart; see the note in
+Phase 2.
+
 ## Available Ansible Tags
 
 Run specific components using tags:
@@ -359,14 +484,61 @@ ansible-playbook -K --tags "ai-tools" playbooks/main.yml
 # - ssh: SSH key copying and configuration
 # - gpg: GPG key copying and configuration
 # - development: Development tools and programming languages
-# - kubernetes: Kubernetes tools (kubectl, terraform, talosctl)
 # - docker: Docker installation and configuration
-# - ai-tools: AI/ML tools and frameworks
+# - ai-tools: AI CLIs and the T3 Code service
+#   (per tool: claude, codex, antigravity, t3code, opencode)
 # - cleanup: Cleanup tasks (apt autoclean/autoremove)
+# Granular tags also exist, for example: update, packages, git, shell, security, performance, wsl (common);
+# python, nodejs, golang, rust, ruby, doppler, nix, gh (development)
 
 # List all available tags
 ansible-playbook --list-tags playbooks/main.yml
 ```
+
+## AI Tools and the T3 Code Service
+
+The `ai-tools` role installs Claude Code, Codex, Antigravity CLI (`agy`) and T3 Code (`t3`) as your user,
+with each vendor's official installer, into `~/.local/bin`. T3 Code runs as the systemd user service
+`t3code.service`, bound to `127.0.0.1:3773`, and starts when WSL boots (lingering). Remote access goes
+through T3 Connect, which you sign in to by hand. Ansible never signs in to anything for you. Opencode is
+optional (`install_opencode`, off in the template) and installs to `~/.opencode/bin` with its script method.
+Security notes and residual risks:
+[ansible/roles/ai-tools/README.md](ansible/roles/ai-tools/README.md#residual-risks).
+
+The first run needs two passes when systemd is not running yet: the first pass installs the CLIs, turns on
+systemd and prints **"T3 service deferred"**.
+
+### After the playbook runs
+
+1. If the run printed **"T3 service deferred"**, exit all WSL shells, run `wsl --shutdown` in PowerShell,
+   reopen WSL, and run `ansible-playbook -K playbooks/main.yml --tags ai-tools`. If that first run used only
+   `--tags ai-tools`, run the full playbook (or `--tags common,ai-tools`) first, so `/etc/wsl.conf` gets
+   `systemd=true`.
+2. Check the service: `systemctl --user status t3code` shows `active`, `t3 service status` shows the log
+   path, and `ss -ltn | grep 3773` shows only `127.0.0.1:3773`.
+3. Sign in to each provider yourself, in a terminal: `claude` (then `/login`), `codex login`, `agy`
+   (browser sign-in). Check that `~/.claude/.credentials.json` is `-rw-------`.
+4. T3 Connect: run `t3 up --connect --no-lan`. Never use `--lan` or `--yes`. Open the sign-in link on a
+   trusted device and confirm the codes match before approving.
+5. In T3, open **Settings, Sharing & access** and turn on **Require approval for new devices**.
+6. Protect the T3 Connect account with the strongest sign-in it offers and a verified email you control.
+   Never use `t3 connect --for` with an address that is not yours.
+7. Review connected devices regularly and revoke unknown ones (`t3 auth connect-device revoke <code>`, or
+   Settings). If a device or the account is lost, run `t3 connect logout`.
+8. Treat pairing URLs and codes as passwords. Keep them out of chats, issues, screenshots and logs.
+9. Keep API keys out of `~/.bashrc` and out of any file you commit. `environment_variables` are written to
+   `~/.bashrc_env` (mode `0600`), not `~/.bashrc`; see Environment Variables and Secrets above. Secrets in
+   `~/.t3/service.env` stay at `0600` (Ansible enforces this); run `t3 service restart` after editing it.
+10. Harden: put passphrases on SSH keys, prefer restricted permission modes for remote threads, enable
+    Claude Code's sandbox, and consider leaving the `docker` group (`docker_add_user_to_group: false`).
+11. Updates: `claude doctor` shows Claude Code auto-update status; run `t3 update` for T3 (then
+    `t3 service restart` if prompted). Codex and `agy` update themselves. Re-run the playbook to re-verify
+    the Claude Code signature after updates.
+12. Keep host and phone clocks on automatic time. T3 Connect uses short-lived signed proofs.
+
+> [!WARNING]
+> Whoever controls your T3 Connect account, or a device you approved, gets a shell as your user. Through
+> the `docker` group and Windows interop that reaches root in the distro and your Windows account.
 
 ## PowerShell Scripts
 
@@ -378,19 +550,24 @@ ansible-playbook --list-tags playbooks/main.yml
 
 # Advanced options
 .\powershell\01-Install-WSL2.ps1 -Distribution Ubuntu-22.04
-.\powershell\01-Install-WSL2.ps1 -SkipReboot
-.\powershell\01-Install-WSL2.ps1 -Phase2  # Continue after manual reboot
+.\powershell\01-Install-WSL2.ps1 -SkipReboot  # reboot yourself; Phase 2 then starts by itself (RunOnce)
+.\powershell\01-Install-WSL2.ps1 -Phase2      # run Phase 2 by hand if it did not start after the reboot
 ```
 
 ### 02-Configure-WSL2.ps1
 
 ```powershell
-# Default configuration (4GB RAM, 2 CPUs)
+# Default configuration (8GB RAM, 6 CPUs)
 .\powershell\02-Configure-WSL2.ps1
 
-# Custom resource allocation
-.\powershell\02-Configure-WSL2.ps1 -Memory "8GB" -Processors 4 -Swap "2GB"
-.\powershell\02-Configure-WSL2.ps1 -Force  # Overwrite without prompting
+# Custom resource allocation (the host needs at least that much RAM and that many logical processors)
+.\powershell\02-Configure-WSL2.ps1 -Memory "16GB" -Processors 8 -Swap "2GB"
+
+# Smaller host
+.\powershell\02-Configure-WSL2.ps1 -Memory "6GB" -Processors 4
+
+# Overwrite without prompting (the old file is still backed up as .wslconfig.backup.<timestamp>)
+.\powershell\02-Configure-WSL2.ps1 -Force
 
 # Apply changes
 wsl --shutdown
@@ -406,13 +583,20 @@ cd ~/development/moshpitcodes.wsl/ansible
 ./verify-setup.sh
 
 # What it checks:
-# - Ansible installation and version
-# - Installed roles and their configurations
-# - Command availability (docker, kubectl, terraform, etc.)
-# - Service status (Docker daemon)
-# - SSH keys and agent status
-# - GPG keys status
+# - WSL environment, Ansible, python3, pip3, and (optional) ansible-lint and yamllint
+# - ansible.cfg, inventory/hosts, playbooks/main.yml and vars/user_environment.yml exist
+# - The roles common, ssh-keys, gpg-keys, development, docker and ai-tools exist with a tasks/main.yml
+# - The main playbook passes --syntax-check, and localhost answers `ansible local -m ping --become=false`
+# - Memory and CPU count
+# - Command availability: git, curl, wget, vim, docker, node, npm, go, rustc, ruby, doppler, gpg, nix, gh,
+#   claude, codex, agy, t3, opencode (a missing command is a warning; every tool is looked for on PATH, then in
+#   /nix/var/nix/profiles/default/bin, ~/.local/bin and ~/.opencode/bin)
+# - With systemd running: `systemctl --user is-active t3code` (a warning if it is not active)
+# It runs to the end and prints a summary even when checks fail. It does not check sign-ins, SSH and GPG keys.
 ```
+
+`verify-setup.sh` requires `ansible.cfg` and `vars/user_environment.yml`, so copy them from their `.template`
+files first (see Phase 2).
 
 ## Operational Tools
 
@@ -426,7 +610,7 @@ cd ~/development/moshpitcodes.wsl/ansible
 # Benchmark in check mode (safe, dry-run)
 ./benchmark.sh
 
-# Benchmark with real execution (makes actual changes)
+# Benchmark with real execution (makes actual changes; asks for confirmation first)
 ./benchmark.sh --real-run
 
 # Benchmark specific playbook
@@ -464,12 +648,12 @@ cd ~/development/moshpitcodes.wsl/ansible
 ./check-updates.sh --interval 3
 
 # Exit codes:
-# 0 - No updates available
+# 0 - No updates available (or the interval has not elapsed yet)
 # 1 - Error occurred
 # 2 - Updates available
 
-# The bootstrap script automatically checks for updates
-# Update checks are smart and respect intervals to minimize network overhead
+# It compares HEAD with origin/main and keeps its last-check time in ~/.ansible-last-update-check
+# The bootstrap script automatically runs it with --force --verbose
 ```
 
 <br/>
@@ -556,6 +740,9 @@ docker run hello-world
 
 **Enable systemd (Windows 11):**
 
+The playbook already does this when `wsl_enable_systemd: true` (the template default): the `common` role writes a
+managed `[boot]` block to `/etc/wsl.conf`. If you need to do it by hand:
+
 ```bash
 sudo nano /etc/wsl.conf
 ```
@@ -567,7 +754,7 @@ Add:
 systemd=true
 ```
 
-Then:
+Then restart WSL so systemd starts:
 
 ```powershell
 wsl --shutdown

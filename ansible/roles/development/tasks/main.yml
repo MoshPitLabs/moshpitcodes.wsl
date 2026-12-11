@@ -35,26 +35,80 @@
   when: install_nodejs | default(false)
   tags: nodejs
 
-- name: Download NodeSource setup script
-  ansible.builtin.get_url:
-    url: "https://deb.nodesource.com/setup_{{ nodejs_major_version }}.x"
-    dest: /tmp/nodesource_setup.sh
-    mode: '0755'
+# The setup script writes /etc/apt/sources.list.d/nodesource.sources with "URIs: .../node_<major>.x".
+# Run it only when that file is missing or points at another major version, so a bump of nodejs_version
+# switches repositories while an unchanged setup is not touched (and not re-downloaded) on every run.
+# grep -q: rc 0 = already on this major, 1 = other major, 2 = file missing. It only reads, so it also
+# runs under --check.
+- name: Check which NodeSource repository is configured
+  ansible.builtin.command:
+    argv:
+      - grep
+      - -qsF
+      - --
+      - "node_{{ nodejs_major_version }}.x"
+      - /etc/apt/sources.list.d/nodesource.sources
+  register: nodesource_repo
+  changed_when: false
+  failed_when: nodesource_repo.rc not in [0, 1, 2]
+  check_mode: false
   when: install_nodejs | default(false)
   tags: nodejs
 
-- name: Run NodeSource setup script
-  command: /tmp/nodesource_setup.sh
-  args:
-    creates: /etc/apt/sources.list.d/nodesource.list
-  when: install_nodejs | default(false)
+- name: Configure the NodeSource repository
+  when:
+    - install_nodejs | default(false)
+    - nodesource_repo.rc != 0
   tags: nodejs
+  block:
+    # A private per-run directory (mode 0700) instead of a fixed /tmp path that another user could race
+    # for a script that is then run as root. check_mode: false so the later tasks still have a path under --check.
+    - name: Create a temporary directory for the NodeSource setup script
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: nodesource-setup.
+      register: nodesource_tmp
+      check_mode: false
 
-- name: Install Node.js
+    - name: Download NodeSource setup script
+      ansible.builtin.get_url:
+        url: "https://deb.nodesource.com/setup_{{ nodejs_major_version }}.x"
+        dest: "{{ nodesource_tmp.path }}/setup.sh"
+        mode: '0700'
+
+    - name: Run NodeSource setup script
+      ansible.builtin.command:
+        argv:
+          - "{{ nodesource_tmp.path }}/setup.sh"
+
+  always:
+    - name: Remove the NodeSource setup script and its temporary directory
+      ansible.builtin.file:
+        path: "{{ nodesource_tmp.path }}"
+        state: absent
+      check_mode: false
+      when: nodesource_tmp.path is defined
+
+# Pin the exact NodeSource build: nodejs=<version>-<suffix>, for example nodejs=26.15.0-1nodesource1.
+# The setup script above only selects the major version repository; without the pin apt would install
+# whatever 26.x is newest. allow_downgrade lets the pin replace a newer build that is already installed.
+- name: Install Node.js (pinned to nodejs_version)
   ansible.builtin.apt:
-    name: nodejs
+    name: "nodejs={{ nodejs_version }}-{{ nodejs_package_suffix }}"
     state: present
     update_cache: true
+    allow_downgrade: true
+    allow_change_held_packages: true
+  when: install_nodejs | default(false)
+  tags: nodejs
+
+# Hold the package so the "apt upgrade: dist" in the common role does not move it past the pin on the
+# next run (which this role would then downgrade again). To update Node.js, change nodejs_version and
+# nodejs_package_suffix and re-run: the install task above may change a held package.
+- name: Hold Node.js at the pinned version
+  ansible.builtin.dpkg_selections:
+    name: nodejs
+    selection: hold
   when: install_nodejs | default(false)
   tags: nodejs
 
@@ -105,10 +159,16 @@
     - go_needs_update | default(true)
   tags: golang
   block:
+    # The checksum is Google's published SHA-256 for this tarball: a .sha256 file next to it that holds
+    # just the hash, which get_url accepts as a checksum URL. golang_sha256 pins an explicit hash instead.
     - name: Download Go
       ansible.builtin.get_url:
         url: "https://go.dev/dl/go{{ golang_version }}.linux-amd64.tar.gz"
         dest: "/tmp/go{{ golang_version }}.linux-amd64.tar.gz"
+        checksum: >-
+          sha256:{{ golang_sha256
+          if (golang_sha256 | default('') | length > 0)
+          else 'https://dl.google.com/go/go' ~ golang_version ~ '.linux-amd64.tar.gz.sha256' }}
         mode: '0644'
       register: go_download
       retries: 3
@@ -134,7 +194,10 @@
   rescue:
     - name: Go installation failed - display error
       ansible.builtin.debug:
-        msg: "Go installation failed. Please check network connectivity and try again."
+        msg:
+          - "Go installation failed."
+          - "A checksum mismatch means the download is corrupted or has been tampered with, not only a network problem."
+          - "Do not install it by hand: re-run the playbook, and check golang_version and golang_sha256."
 
     - name: Clean up partial Go installation
       ansible.builtin.file:
@@ -143,6 +206,11 @@
       loop:
         - "/tmp/go{{ golang_version }}.linux-amd64.tar.gz"
       failed_when: false
+
+    # The rescue handled the error, so fail explicitly: the run must not report success without Go
+    - name: Fail the run because the Go installation failed
+      ansible.builtin.fail:
+        msg: "Go {{ golang_version }} was not installed (download, checksum or extraction failed); see above."
 
 - name: Add Go to PATH
   ansible.builtin.blockinfile:
@@ -321,37 +389,53 @@
     - not nix_installed.stat.exists
   tags: nix
   block:
+    # A private per-run directory (mode 0700) instead of a fixed /tmp path that another user could race.
+    # check_mode: false here and on the cleanup so the tasks below have a path under --check; tempfile does
+    # not run in check mode otherwise, and nix_install_tmp.path would be undefined.
+    - name: Create a temporary directory for the Nix installer
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: nix-install.
+      register: nix_install_tmp
+      check_mode: false
+
+    # The release installer is pinned to nix_version and checked against the install.sha256 that
+    # releases.nixos.org publishes next to it (a file that holds just the hash).
     - name: Download Nix installer
       ansible.builtin.get_url:
-        url: https://nixos.org/nix/install
-        dest: /tmp/nix-install.sh
-        mode: '0755'
+        url: "https://releases.nixos.org/nix/nix-{{ nix_version }}/install"
+        dest: "{{ nix_install_tmp.path }}/install"
+        checksum: "sha256:https://releases.nixos.org/nix/nix-{{ nix_version }}/install.sha256"
+        mode: '0700'
       register: nix_download
       retries: 3
       delay: 5
       until: nix_download is succeeded
 
     - name: Run Nix installer (multi-user mode with no profile modification)
-      ansible.builtin.shell: |
-        /tmp/nix-install.sh --daemon --yes --no-modify-profile
-      args:
+      ansible.builtin.command:
+        argv:
+          - "{{ nix_install_tmp.path }}/install"
+          - --daemon
+          - --yes
+          - --no-modify-profile
         creates: /nix/var/nix/profiles/default/bin/nix
-
-    - name: Remove Nix installer script
-      ansible.builtin.file:
-        path: /tmp/nix-install.sh
-        state: absent
 
   rescue:
     - name: Nix installation failed - display error
       ansible.builtin.debug:
-        msg: "Nix installation failed. This may be due to missing systemd or other dependencies."
+        msg:
+          - "Nix installation failed. This may be due to missing systemd or other dependencies."
+          - "A checksum mismatch may mean a corrupted or tampered download, not only a network problem."
+          - "The run continues without Nix."
 
-    - name: Clean up partial Nix installation
+  always:
+    - name: Remove the Nix installer and its temporary directory
       ansible.builtin.file:
-        path: /tmp/nix-install.sh
+        path: "{{ nix_install_tmp.path }}"
         state: absent
-      failed_when: false
+      check_mode: false
+      when: nix_install_tmp.path is defined
 
 - name: Configure Nix for user
   ansible.builtin.blockinfile:

@@ -73,6 +73,10 @@ ssh_agent_autostart: true
 ssh_agent_autoload_keys: true
 ```
 
+The agent setup is part of the `ssh-keys` role, so it only runs when `copy_ssh_keys: true` and the directory in
+`ssh_keys_source` exists. If the source directory is missing, the role skips the key copy and the agent setup.
+The ssh-agent is started from `~/.bashrc` when a shell starts; the playbook does not start it as a service.
+
 ## Troubleshooting
 
 ### Keys Not Loading Automatically
@@ -127,7 +131,9 @@ source ~/.bashrc
 
 - `~/.ssh/load-keys.sh` - Script to load SSH keys
 - `~/.ssh/agent-environment` - SSH agent connection details
-- `~/.bashrc` - Contains ssh-agent startup and key loading logic
+- `~/.ssh/.agent-lock` - Lock file that stops two shells from starting an agent at the same time
+- `~/.bashrc` - Contains ssh-agent startup and key loading logic (blocks marked `ANSIBLE MANAGED SSH AGENT`
+  and `ANSIBLE MANAGED SSH KEY AUTOLOAD`)
 
 ## Password-Protected Keys
 

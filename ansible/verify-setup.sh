@@ -24,17 +24,17 @@ WARNINGS=0
 # Helper functions
 check_pass() {
     echo -e "${GREEN}✓${NC} $1"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 }
 
 check_fail() {
     echo -e "${RED}✗${NC} $1"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 }
 
 check_warn() {
     echo -e "${YELLOW}⚠${NC} $1"
-    ((WARNINGS++))
+    WARNINGS=$((WARNINGS + 1))
 }
 
 section() {
@@ -124,7 +124,7 @@ fi
 
 # Check roles
 section "Ansible Roles"
-for role in common ssh-keys gpg-keys development kubernetes-tools docker; do
+for role in common ssh-keys gpg-keys development docker ai-tools; do
     if [ -d "roles/$role" ]; then
         check_pass "Role '$role' exists"
 
@@ -168,14 +168,43 @@ check_pass "Total Memory: $total_mem"
 check_pass "CPU Cores: $cpu_count"
 
 # Check optional tools
+# Some tools install outside the default PATH of a fresh shell: Nix under
+# /nix/var/nix/profiles/default/bin, the AI CLIs under ~/.local/bin and opencode
+# under ~/.opencode/bin. Look there as well so a missing "source ~/.bashrc" is not
+# reported as a missing tool.
+tool_installed() {
+    command -v "$1" &> /dev/null && return 0
+    local dir
+    for dir in /nix/var/nix/profiles/default/bin "$HOME/.local/bin" "$HOME/.opencode/bin"; do
+        [ -x "$dir/$1" ] && return 0
+    done
+    return 1
+}
+
 section "Optional Development Tools"
-for tool in git curl wget vim docker node npm go rustc ruby terraform kubectl talosctl doppler gpg; do
-    if command -v $tool &> /dev/null; then
+for tool in git curl wget vim docker node npm go rustc ruby doppler gpg nix gh claude codex agy t3 opencode; do
+    if tool_installed "$tool"; then
         check_pass "$tool installed"
     else
         check_warn "$tool not installed (will be installed by playbook if enabled)"
     fi
 done
+
+# Check the T3 Code user service (only meaningful while systemd is running)
+section "T3 Code Service"
+if [ -d /run/systemd/system ]; then
+    if command -v systemctl &> /dev/null; then
+        if systemctl --user is-active --quiet t3code.service 2> /dev/null; then
+            check_pass "t3code user service is active"
+        else
+            check_warn "t3code user service is not active (needs install_t3code and t3code_service_enabled; see: systemctl --user status t3code)"
+        fi
+    else
+        check_warn "systemctl not found; cannot check the t3code user service"
+    fi
+else
+    echo "  systemd is not running; skipped (see wsl_enable_systemd)"
+fi
 
 # Summary
 echo -e "\n${BLUE}========================================${NC}"

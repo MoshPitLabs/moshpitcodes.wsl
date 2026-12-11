@@ -1,7 +1,7 @@
 #!/bin/bash
 
 #
-# Update Notification Script for WSL2 DevEnv
+# Update Notification Script for moshpitcodes.wsl
 #
 # This script checks for updates to the repository and notifies
 # the user if new changes are available.
@@ -186,7 +186,7 @@ main() {
 
     echo ""
     echo -e "${CYAN}========================================${NC}"
-    echo -e "${CYAN}  WSL2 DevEnv Update Check${NC}"
+    echo -e "${CYAN}  moshpitcodes.wsl Update Check${NC}"
     echo -e "${CYAN}========================================${NC}"
     echo ""
 

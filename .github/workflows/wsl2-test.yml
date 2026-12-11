@@ -144,7 +144,6 @@ jobs:
             "ssh-keys"
             "gpg-keys"
             "development"
-            "kubernetes-tools"
             "docker"
             "ai-tools"
           )

@@ -80,11 +80,6 @@
       tags: development
       when: install_development_tools | default(true)
 
-    # Kubernetes tools with rollback support
-    - role: kubernetes-tools
-      tags: kubernetes
-      when: install_kubernetes_tools | default(false)
-
     # Docker with rollback support
     - role: docker
       tags: docker

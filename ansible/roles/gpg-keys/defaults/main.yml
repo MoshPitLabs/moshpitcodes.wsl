@@ -5,12 +5,30 @@
 gpg_directory_mode: "0700"
 
 # GPG file permissions
+# gpg_public_key_mode is not applied by any task yet
 gpg_private_key_mode: "0600"
 gpg_public_key_mode: "0644"
 
-# Files/directories to exclude from copying
+# Re-sync the keys from gpg_keys_source on every run, even when ~/.gnupg/pubring.kbx (or, with keyboxd,
+# ~/.gnupg/public-keys.d/pubring.db) already exists. The sync is additive (nothing is deleted in WSL) and
+# keeps files that are newer in WSL than in the source. Set to false to copy only on the first run, while
+# there is no keyring yet, if the source is not under your sole control (cloud-synced folder, removable
+# media, network share): a newer file there replaces the WSL copy of the public keys and trust database.
+gpg_keys_refresh: true
+
+# Files/directories rsync leaves out when copying (passed as --exclude patterns).
+# Sockets, locks and the random seed are runtime state. The config files are never synced: they set the
+# agent's behaviour (pinentry, ssh support, scdaemon and dirmngr options), so a copy from an outside source
+# could change how keys are used here.
 gpg_exclude_patterns:
   - "*.lock"
   - "*.tmp"
-  - "S.gpg-agent*"
+  - ".#lk*"
+  - "S.*"
   - "random_seed"
+  - "gpg.conf"
+  - "gpg-agent.conf"
+  - "common.conf"
+  - "scdaemon.conf"
+  - "dirmngr.conf"
+  - "sshcontrol"

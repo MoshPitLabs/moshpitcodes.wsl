@@ -1,0 +1,30 @@
+---
+# AI Tools role handlers
+# 'restart t3code' restarts the T3 Code user service after a service.env change,
+# only when systemd runs and the unit is enabled. systemctl runs by absolute path.
+
+- name: Check whether the T3 Code unit is enabled before restart
+  ansible.builtin.command:
+    argv: [/usr/bin/systemctl, --user, is-enabled, t3code.service]
+  environment: "{{ ai_tools_service_env }}"
+  become: true
+  become_user: "{{ target_user }}"
+  register: ai_tools_t3_handler_enabled
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: ai_tools_systemd_active | default(false) | bool
+  listen: restart t3code
+
+- name: Restart the T3 Code user service
+  ansible.builtin.command:
+    argv: ["{{ ai_tools_bin_dir }}/t3", service, restart]
+  environment: "{{ ai_tools_service_env }}"
+  become: true
+  become_user: "{{ target_user }}"
+  timeout: 120
+  changed_when: true
+  when:
+    - ai_tools_systemd_active | default(false) | bool
+    - ai_tools_t3_handler_enabled.stdout | default('') | trim == 'enabled'
+  listen: restart t3code

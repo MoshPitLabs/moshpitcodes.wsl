@@ -6,13 +6,16 @@
 
 .DESCRIPTION
     Creates and configures .wslconfig file in the user's home directory
-    to optimize WSL2 resource allocation and behavior.
+    to optimize WSL2 resource allocation and behavior. It checks the requested values against the
+    host's RAM and logical processors, and backs up an existing .wslconfig (.wslconfig.backup.<timestamp>)
+    before overwriting it. Run it in PowerShell 7 (the parameter validation uses ErrorMessage, which
+    Windows PowerShell 5.1 does not support). Apply the result with: wsl --shutdown
 
 .PARAMETER Memory
-    Memory allocation for WSL2 (e.g., "4GB", "8GB"). Default is 4GB.
+    Memory allocation for WSL2 (e.g., "4GB", "8GB"). Default is 8GB.
 
 .PARAMETER Processors
-    Number of CPU cores to allocate. Default is 2.
+    Number of CPU cores to allocate. Default is 6.
 
 .PARAMETER Swap
     Swap size (e.g., "1GB", "2GB"). Default is 1GB.
@@ -21,28 +24,33 @@
     Enable localhost forwarding. Default is $true.
 
 .PARAMETER Force
-    Overwrite existing .wslconfig file without prompting.
+    Overwrite existing .wslconfig file without prompting (a backup is still made) and continue
+    despite resource validation errors.
 
 .EXAMPLE
-    .\Configure-WSL2.ps1
-    Create .wslconfig with default settings.
+    .\02-Configure-WSL2.ps1
+    Create .wslconfig with default settings (8GB memory, 6 processors, 1GB swap).
 
 .EXAMPLE
-    .\Configure-WSL2.ps1 -Memory "8GB" -Processors 4 -Swap "2GB"
-    Create .wslconfig with custom resource allocation.
+    .\02-Configure-WSL2.ps1 -Memory "16GB" -Processors 8 -Swap "2GB"
+    Create .wslconfig with custom resource allocation (the host needs that much RAM and that many cores).
 
 .EXAMPLE
-    .\Configure-WSL2.ps1 -Force
+    .\02-Configure-WSL2.ps1 -Memory "6GB" -Processors 4
+    Create .wslconfig for a smaller host.
+
+.EXAMPLE
+    .\02-Configure-WSL2.ps1 -Force
     Overwrite existing .wslconfig without confirmation.
 #>
 
 [CmdletBinding()]
 param(
     [ValidatePattern('^[0-9]+[GM]B$', ErrorMessage = "Memory must be in format like '4GB' or '512MB'")]
-    [string]$Memory = "4GB",
+    [string]$Memory = "8GB",
 
     [ValidateRange(1, 128)]
-    [int]$Processors = 2,
+    [int]$Processors = 6,
 
     [ValidatePattern('^[0-9]+[GM]B$', ErrorMessage = "Swap must be in format like '1GB' or '512MB'")]
     [string]$Swap = "1GB",
@@ -145,7 +153,8 @@ processors=$Processors
 swap=$Swap
 
 # Localhost forwarding
-# Allows accessing Windows services from WSL using localhost
+# Lets Windows reach services listening in WSL via localhost:port
+# (not the reverse: WSL reaching Windows services)
 # Default: true
 localhostForwarding=$($LocalhostForwarding.ToString().ToLower())
 

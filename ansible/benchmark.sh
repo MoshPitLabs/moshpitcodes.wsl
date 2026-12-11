@@ -22,7 +22,6 @@ NC='\033[0m'
 # Configuration
 BENCHMARK_DIR="$HOME/.ansible-benchmarks"
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
-BENCHMARK_FILE="$BENCHMARK_DIR/benchmark-$TIMESTAMP.json"
 RESULTS_FILE="$BENCHMARK_DIR/results-$TIMESTAMP.txt"
 
 # Logging functions
@@ -62,7 +61,6 @@ show_header() {
     echo -e "${CYAN}========================================${NC}"
     echo ""
     log_info "Timestamp: $(date)"
-    log_info "Benchmark file: $BENCHMARK_FILE"
     log_info "Results file: $RESULTS_FILE"
     echo ""
 }

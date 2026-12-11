@@ -7,8 +7,10 @@
 # 2. Update all placeholder values (marked with YOUR_*)
 # 3. DO NOT commit user_environment.yml to version control
 #
-# After customizing, run the main playbook:
+# After customizing, run the main playbook from the ansible/ directory:
 #   ansible-playbook -K playbooks/main.yml
+# The playbook also needs ansible.cfg (inventory and roles path): copy ansible.cfg.template
+# to ansible.cfg first. bootstrap.sh only installs Ansible; it does not run the playbook.
 
 # ============================================================================
 # User Configuration
@@ -51,9 +53,6 @@ install_rust: true
 # Install Ruby and gems
 install_ruby: false
 
-# Install Kubernetes tools (kubectl, Terraform, talosctl)
-install_kubernetes_tools: true
-
 # Install Doppler CLI for secrets management
 install_doppler: true
 
@@ -63,51 +62,84 @@ install_nix: true
 # Install GitHub CLI (gh)
 install_gh_cli: true
 
-# Install AI-powered CLI tools (Gemini, Claude Code, Opencode)
+# Install AI-powered CLI tools (Claude Code, Codex, Antigravity, T3 Code, Opencode)
 install_ai_tools: true
 
 # ============================================================================
 # Version Specifications
 # ============================================================================
 
-# Node.js version (from NodeSource)
-# Options: 18, 20, 21, etc.
-nodejs_version: "25.2.1"
+# Node.js version (from NodeSource), installed as the pinned apt package
+# nodejs=<version>-<nodejs_package_suffix>, for example nodejs=26.15.0-1nodesource1.
+# The major version (26) also selects the NodeSource repository (setup_<major>.x).
+# The package is put on apt hold so system upgrades do not move it. To update Node.js, change both
+# values to a build listed in https://deb.nodesource.com/node_26.x/dists/nodistro/main/binary-amd64/Packages
+nodejs_version: "26.15.0"
+
+# Debian revision of that NodeSource package (the part after "<version>-")
+nodejs_package_suffix: "1nodesource1"
 
 # Python version (in addition to system python3)
 # Leave empty to use system default
+# Not used by any role yet: Python comes from python_packages (apt).
 python_version: ""
 
 # Go version (if install_golang is true)
-golang_version: "1.25.4"
+# The tarball is verified against Google's published SHA-256 (the .sha256 file next to it on dl.google.com)
+golang_version: "1.27.5"
+
+# Optional: pin an explicit SHA-256 for the Go tarball instead of fetching Google's .sha256 file.
+# Leave empty to use the published checksum.
+golang_sha256: ""
+
+# Nix release to install (if install_nix is true). The installer is fetched from
+# https://releases.nixos.org/nix/nix-<version>/install and verified against the install.sha256 next to it.
+nix_version: "2.36.0"
 
 # Rust installation method: rustup (recommended)
+# Not used by any role yet: Rust is always installed with rustup (stable toolchain).
 rust_install_method: "rustup"
 
 # Docker Compose version
+# Not used by the docker role yet: Compose comes from the docker-compose-plugin apt package.
 docker_compose_version: "2.40.3"
-
-# Kubernetes tools versions
-terraform_version: "1.14.0"
-kubectl_version: "1.34.2"
-talosctl_version: "1.10.8"
-
-# Individual tool toggles (if install_kubernetes_tools is true)
-install_terraform: true
-install_kubectl: true
-install_talosctl: true
 
 # ============================================================================
 # AI Tools Configuration
 # ============================================================================
 
+# Claude Code, Codex, Antigravity CLI and T3 Code install as target_user into ~/.local/bin
+# with the vendor's official installer; Opencode's script method installs to ~/.opencode/bin.
+# No installer or sign-in command runs as root.
+# After the first run, work through the user checklist in roles/ai-tools/README.md.
+
 # Individual AI tool toggles (if install_ai_tools is true)
-install_gemini_cli: false
-install_claude_code: false
+install_claude_code: true
+install_codex: true
+install_antigravity_cli: true
+install_t3code: true
 install_opencode: false
 
-# Gemini CLI version (latest, preview, or nightly)
-gemini_cli_version: "latest"
+# Claude Code release channel: stable, latest, or an exact X.Y.Z
+# (also the native auto-update channel)
+claude_code_channel: "stable"
+
+# Codex version: latest, or an exact X.Y.Z to pin
+codex_version: "latest"
+
+# T3 Code release channel: stable or nightly
+t3code_channel: "stable"
+
+# Run T3 Code as a systemd user service that starts at WSL boot (lingering).
+# Needs install_t3code: true and wsl_enable_systemd: true. Remote access is
+# T3 Connect, which you sign in to by hand: t3 up --connect --no-lan
+t3code_service_enabled: true
+
+# T3 Code bind address. Keep it on loopback: T3 Connect needs no inbound port.
+t3code_bind_host: "127.0.0.1"
+
+# When true, set T3CODE_TELEMETRY_ENABLED=false in ~/.t3/service.env
+t3code_disable_telemetry: false
 
 # Opencode installation method: script (recommended) or npm
 opencode_install_method: "script"
@@ -178,7 +210,7 @@ python_packages:
   - python3-setuptools
   - python3-wheel
 
-# Python pip packages (installed globally)
+# Python pip packages (installed for target_user with pip --user, not globally)
 pip_packages:
   - pipenv
   - poetry
@@ -215,7 +247,7 @@ git_config:
     name: "{{ user_full_name }}"
     email: "{{ user_email }}"
   core:
-    editor: neovim
+    editor: nvim
     autocrlf: input
   init:
     defaultBranch: main
@@ -252,9 +284,15 @@ bash_aliases:
   update: "sudo apt update && sudo apt upgrade -y"
   cleanup: "sudo apt autoremove -y && sudo apt autoclean"
 
-# Environment variables to add to .bashrc
+# Environment variables, written as exports to ~/.bashrc_env (owner target_user, mode 0600, hidden from the
+# Ansible output with no_log). ~/.bashrc sources that file when it exists.
+# Values are shell-quoted in the file, so $VAR and backticks in a value are not expanded.
+# SECRETS (API keys, tokens): do not put them in a file that is committed to git. Prefer Doppler
+# (install_doppler) and fetch them at run time. If you must keep one on disk, add it by hand to
+# ~/.bashrc_env outside the "ANSIBLE MANAGED" block, or list it here only in your own uncommitted
+# vars/user_environment.yml. Never commit either file.
 environment_variables:
-  EDITOR: neovim
+  EDITOR: nvim  # /usr/bin/nvim comes from the neovim package in common_packages
   # Add more as needed
 
 # ============================================================================
@@ -262,10 +300,14 @@ environment_variables:
 # ============================================================================
 
 # Enable systemd in WSL (requires WSL 0.67.6+)
-# This requires Windows 11 or Windows 10 with recent updates
-wsl_enable_systemd: false
+# This requires Windows 11 or Windows 10 with recent updates.
+# Writes systemd=true to the [boot] section of /etc/wsl.conf. Needed by the T3 Code user
+# service (t3code_service_enabled); the Docker service and nix-daemon also use systemd.
+# After the first run, run `wsl --shutdown` in PowerShell, reopen WSL and re-run the playbook.
+wsl_enable_systemd: true
 
 # Windows interop (allows running .exe files from WSL)
+# Not used by any role yet: the common role only writes the [boot] systemd setting to /etc/wsl.conf.
 wsl_windows_interop: true
 
 # ============================================================================
@@ -276,9 +318,11 @@ wsl_windows_interop: true
 enable_unattended_upgrades: true
 
 # Install and configure UFW firewall
+# Not used by any role yet: no task installs or configures UFW.
 configure_firewall: false
 
 # Firewall rules (if configure_firewall is true)
+# Not used by any role yet.
 firewall_allowed_ports:
   - "22/tcp"   # SSH
   - "80/tcp"   # HTTP
@@ -310,6 +354,10 @@ ssh_keys_source: "/mnt/YOUR_DRIVE/path/to/your/.ssh"
 
 # Enable GPG key copying from backup location
 copy_gpg_keys: true
+
+# Re-sync the GPG keys from the source on every run (true), or only while ~/.gnupg has no keyring yet
+# (false). The sync is additive: it never deletes files in WSL and keeps files that are newer in WSL.
+gpg_keys_refresh: true
 
 # Source directory for GPG keys (Windows/WSL mount path)
 # Update with your actual path
@@ -349,6 +397,7 @@ ssh_files_to_copy: []
 # ============================================================================
 
 # Enable dotfiles management
+# Not used by any role yet: no task manages dotfiles.
 manage_dotfiles: false
 
 # Dotfiles repository URL (if manage_dotfiles is true)
